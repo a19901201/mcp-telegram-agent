@@ -1,7 +1,7 @@
 """mcp-telegram-agent 伺服器主體邏輯。
 
-全功能 Telegram Bot 控制協議伺服器：文字通知、行內鍵盤、底部鍵盤、
-本機檔案與多媒體相簿、互動元件、訊息生命週期維護，以及透過長輪詢
+全功能 Telegram Bot 控制協議伺服器：文字通知、行內鍵盤、本機檔案與
+多媒體相簿、互動元件、訊息生命週期維護，以及透過長輪詢
 （long polling，不使用 webhook）接收使用者回覆的互動工具。
 """
 
@@ -10,7 +10,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
 import httpx
 
@@ -35,6 +35,19 @@ STATE_DIR = os.environ.get("TELEGRAM_STATE_DIR")
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov", ".webm"}
+
+# 本伺服器固定呼叫 https://api.telegram.org，因此採用官方 Bot API 上傳上限。
+PHOTO_MAX_BYTES = 10 * 1024 * 1024  # sendPhoto 單檔上限
+FILE_MAX_BYTES = 50 * 1024 * 1024  # sendDocument / sendVideo / sendAudio / sendVoice 單檔上限
+ALBUM_MAX_BYTES = 50 * 1024 * 1024  # sendMediaGroup 整組檔案總和上限
+CALLBACK_DATA_MAX_BYTES = 64  # inline 按鈕 callback_data 上限（UTF-8 位元組）
+
+# 超過上限或空檔案時一併回傳的處置指引：避免 agent 反覆重試同一個檔案。
+LOCAL_FILE_FIX_HINT = (
+    "Do not retry the same file. Compress it, split it into smaller parts, or "
+    "upload it to cloud storage and send the link instead. / "
+    "請勿重試同一個檔案：請先壓縮、切割，或上傳到雲端硬碟後改傳連結。"
+)
 
 MISSING_CHAT_ID = "Error: Missing chat_id / 錯誤：缺少目標 chat_id"
 MISSING_ALLOWED_CHAT_IDS = (
@@ -62,46 +75,111 @@ class InlineButton(BaseModel):
     )
     callback_data: Optional[str] = Field(
         None,
-        description="Data sent back to the bot / 點擊後回傳機器人的資料字串",
+        description=(
+            "Data sent back to the bot / 點擊後回傳機器人的資料字串"
+            "（未提供時同 text；超過 64 位元組會安全截斷）"
+        ),
     )
 
 
+def _truncate_utf8(value: str, limit: int = CALLBACK_DATA_MAX_BYTES) -> str:
+    """把字串截到不超過指定 UTF-8 位元組上限，且不切斷多位元組字元。"""
+    encoded = value.encode("utf-8")
+    if len(encoded) <= limit:
+        return value
+    truncated = encoded[: max(0, limit)]
+    while truncated:
+        try:
+            return truncated.decode("utf-8")
+        except UnicodeDecodeError:
+            # 尾端正好落在多位元組字元中間，去掉被截斷的最後一個位元組再試
+            truncated = truncated[:-1]
+    return ""
+
+
 def _build_reply_markup(
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
-    reply_keyboard: Optional[List[List[str]]] = None,
-    one_time_keyboard: bool = True,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
     remove_keyboard: bool = False,
 ) -> Optional[str]:
-    """統整建構 Telegram 的 reply_markup JSON 字串。"""
-    if remove_keyboard:
-        return json.dumps({"remove_keyboard": True})
+    """統整建構 Telegram 的 reply_markup JSON 字串。
 
+    inline_buttons 每個按鈕可傳 InlineButton 物件，或直接傳字串簡寫
+    （文字與 callback_data 同值）；callback_data 一律檢查 64 位元組上限，
+    超長時以不切斷多位元組字元的方式截斷，避免 Telegram 直接回錯。
+    Telegram 一則訊息僅能帶一種 reply_markup，因此同時提供 inline_buttons
+    與 remove_keyboard 時以 inline_buttons 為優先。
+    """
     if inline_buttons:
         keyboard = []
         for row in inline_buttons:
             row_btns = []
             for btn in row:
-                item: Dict[str, Any] = {"text": btn.text}
-                if btn.url:
-                    item["url"] = btn.url
-                elif btn.callback_data:
-                    item["callback_data"] = btn.callback_data
+                if isinstance(btn, str):
+                    item: Dict[str, Any] = {
+                        "text": btn,
+                        "callback_data": _truncate_utf8(btn),
+                    }
                 else:
-                    item["callback_data"] = btn.text
+                    item = {"text": btn.text}
+                    if btn.url:
+                        item["url"] = btn.url
+                    else:
+                        item["callback_data"] = _truncate_utf8(
+                            btn.callback_data or btn.text
+                        )
                 row_btns.append(item)
             keyboard.append(row_btns)
         return json.dumps({"inline_keyboard": keyboard})
 
-    if reply_keyboard:
-        keyboard = [[{"text": text} for text in row] for row in reply_keyboard]
-        return json.dumps(
-            {
-                "keyboard": keyboard,
-                "resize_keyboard": True,
-                "one_time_keyboard": one_time_keyboard,
-            }
-        )
+    if remove_keyboard:
+        return json.dumps({"remove_keyboard": True})
 
+    return None
+
+
+def _format_mb(num_bytes: int) -> str:
+    """把位元組數換算成易讀的 MB 字串（保留兩位小數）。"""
+    return f"{num_bytes / (1024 * 1024):.2f} MB"
+
+
+def _check_local_file(
+    file_path: str, label_en: str, label_zh: str, limit_bytes: int
+) -> Optional[str]:
+    """檢查本機檔案存在、為一般檔案、非空且不超過指定的上傳上限。
+
+    回傳雙語錯誤字串；通過時回傳 None。上傳前先擋掉必然失敗的檔案，
+    避免把整個檔案讀進記憶體後才被 Telegram 拒絕。
+    """
+    path = Path(file_path)
+    if not path.exists():
+        return (
+            f"Error: {label_en} not found: {file_path} / "
+            f"錯誤：找不到{label_zh} {file_path}"
+        )
+    if not path.is_file():
+        return (
+            f"Error: Not a regular file: {file_path} / "
+            f"錯誤：路徑不是一般檔案 {file_path}"
+        )
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return (
+            f"Error: Cannot read {label_en} size: {file_path} ({exc}) / "
+            f"錯誤：無法讀取{label_zh}大小 {file_path}（{exc}）"
+        )
+    if size <= 0:
+        return (
+            f"Error: {label_en} is empty (0 bytes): {file_path} / "
+            f"錯誤：{label_zh}是空檔案（0 bytes） {file_path}\n{LOCAL_FILE_FIX_HINT}"
+        )
+    if size > limit_bytes:
+        return (
+            f"Error: {label_en} too large: {file_path} is {_format_mb(size)}, "
+            f"limit is {_format_mb(limit_bytes)} / "
+            f"錯誤：{label_zh}過大 {file_path} 為 {_format_mb(size)}，"
+            f"上限為 {_format_mb(limit_bytes)}\n{LOCAL_FILE_FIX_HINT}"
+        )
     return None
 
 
@@ -612,14 +690,17 @@ async def send_text_message(
     parse_mode: Literal["Markdown", "HTML"] = "Markdown",
     disable_notification: bool = False,
     protect_content: bool = False,
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
-    reply_keyboard: Optional[List[List[str]]] = None,
-    one_time_keyboard: bool = True,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
     remove_keyboard: bool = False,
 ) -> str:
-    """Send text messages with Markdown/HTML formatting, silent mode, protection, inline buttons, or custom reply keyboards.
+    """Send text messages with Markdown/HTML formatting, silent mode, protection, or inline buttons.
 
-    發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護、行內按鈕與底部鍵盤。
+    發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護與行內按鈕。
+    inline_buttons 為二維陣列（每列一列按鈕）；按鈕可傳 InlineButton 物件，
+    或直接傳字串簡寫（文字與 callback_data 同值）。callback_data 未提供時
+    同 text，超過 64 位元組會自動安全截斷。
+    remove_keyboard=True 會移除使用者端殘留的底部鍵盤；因 Telegram 一則訊息
+    僅能帶一種 reply_markup，同時提供 inline_buttons 時以 inline_buttons 為優先。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
@@ -633,9 +714,7 @@ async def send_text_message(
         "protect_content": protect_content,
     }
 
-    markup = _build_reply_markup(
-        inline_buttons, reply_keyboard, one_time_keyboard, remove_keyboard
-    )
+    markup = _build_reply_markup(inline_buttons, remove_keyboard)
     if markup:
         payload["reply_markup"] = markup
 
@@ -680,19 +759,21 @@ async def send_local_document(
     chat_id: Optional[str] = None,
     parse_mode: Literal["Markdown", "HTML"] = "Markdown",
     disable_notification: bool = False,
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
 ) -> str:
     """Send any local file (code, reports, logs, zip, pdf) as a general document.
 
     傳送本機任何檔案給使用者，涵蓋程式碼、日誌、PDF 與壓縮檔等。
+    單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
         return MISSING_CHAT_ID
 
+    check_err = _check_local_file(file_path, "File", "檔案", FILE_MAX_BYTES)
+    if check_err:
+        return check_err
     path = Path(file_path)
-    if not path.is_file():
-        return f"Error: File not found: {file_path} / 錯誤：找不到檔案 {file_path}"
 
     payload: Dict[str, Any] = {
         "chat_id": target,
@@ -716,19 +797,21 @@ async def send_local_photo(
     caption: str = "",
     chat_id: Optional[str] = None,
     parse_mode: Literal["Markdown", "HTML"] = "Markdown",
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
 ) -> str:
     """Send a local image file as a full-preview photo.
 
-    發送本機圖片檔案，以照片預覽格式呈現。
+    發送本機圖片檔案，以照片預覽格式呈現。單檔上限 10 MB；
+    空檔案或超限會直接回傳錯誤而不上傳。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
         return MISSING_CHAT_ID
 
+    check_err = _check_local_file(photo_path, "Image", "圖片檔案", PHOTO_MAX_BYTES)
+    if check_err:
+        return check_err
     path = Path(photo_path)
-    if not path.is_file():
-        return f"Error: Image not found: {photo_path} / 錯誤：找不到圖片檔案 {photo_path}"
 
     payload: Dict[str, Any] = {
         "chat_id": target,
@@ -754,19 +837,21 @@ async def send_local_video(
     height: Optional[int] = None,
     supports_streaming: bool = True,
     chat_id: Optional[str] = None,
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
 ) -> str:
     """Send a local video file (MP4, etc.) as a playable streaming video.
 
     發送本機影片檔案，以內嵌播放器形式呈現，支援串流播放。
+    單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
         return MISSING_CHAT_ID
 
+    check_err = _check_local_file(video_path, "Video", "影片檔案", FILE_MAX_BYTES)
+    if check_err:
+        return check_err
     path = Path(video_path)
-    if not path.is_file():
-        return f"Error: Video not found: {video_path} / 錯誤：找不到影片檔案 {video_path}"
 
     payload: Dict[str, Any] = {
         "chat_id": target,
@@ -799,20 +884,22 @@ async def send_local_audio_or_voice(
     performer: str = "",
     duration: Optional[int] = None,
     chat_id: Optional[str] = None,
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
 ) -> str:
     """Send a local audio file as a music track or a native voice note (OGG/Opus recommended).
 
     發送本機音訊檔案：mode=audio 以音樂曲目呈現（可附標題與演出者）；
     mode=voice 以原生語音訊息呈現（建議使用 OGG/Opus 編碼）。
+    單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
         return MISSING_CHAT_ID
 
+    check_err = _check_local_file(file_path, "Audio file", "音訊檔案", FILE_MAX_BYTES)
+    if check_err:
+        return check_err
     path = Path(file_path)
-    if not path.is_file():
-        return f"Error: Audio file not found: {file_path} / 錯誤：找不到音訊檔案 {file_path}"
 
     payload: Dict[str, Any] = {
         "chat_id": target,
@@ -855,6 +942,8 @@ async def send_media_album(
     """Send 2 to 10 local photos or videos as a single grouped album (carousel).
 
     批次發送 2 至 10 個本機圖片或影片，組合成輪播相簿。
+    單檔照片上限 10 MB、影片上限 50 MB，整組總和上限 50 MB；
+    任一檔案不存在、為空或超限都會直接回傳錯誤而不上傳。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
@@ -863,23 +952,43 @@ async def send_media_album(
     if len(file_paths) < 2 or len(file_paths) > 10:
         return "Error: Album must contain between 2 and 10 files. / 錯誤：相簿必須包含 2 至 10 個檔案"
 
-    files: Dict[str, Any] = {}
-    media: List[Dict[str, Any]] = []
-    for i, fp in enumerate(file_paths):
+    # 先完成所有檔案的檢查（存在、型別、大小、總和），全部通過後才開檔，
+    # 避免中途回傳錯誤時留下未關閉的檔案描述子。
+    total_bytes = 0
+    album_entries: List[Dict[str, Any]] = []
+    for fp in file_paths:
         path = Path(fp)
         if not path.is_file():
             return f"Error: File not found: {fp} / 錯誤：找不到檔案 {fp}"
         ext = path.suffix.lower()
         if ext in IMAGE_EXTS:
             media_type = "photo"
+            check_err = _check_local_file(fp, "Photo", "圖片檔案", PHOTO_MAX_BYTES)
         elif ext in VIDEO_EXTS:
             media_type = "video"
+            check_err = _check_local_file(fp, "Video", "影片檔案", FILE_MAX_BYTES)
         else:
             return f"Error: Unsupported album file type: {fp} / 錯誤：相簿不支援此檔案類型 {fp}"
+        if check_err:
+            return check_err
+        total_bytes += path.stat().st_size
+        album_entries.append({"path": path, "type": media_type})
 
+    if total_bytes > ALBUM_MAX_BYTES:
+        return (
+            f"Error: Album total size {_format_mb(total_bytes)} exceeds limit "
+            f"{_format_mb(ALBUM_MAX_BYTES)} / 錯誤：相簿總大小 "
+            f"{_format_mb(total_bytes)} 超過上限 {_format_mb(ALBUM_MAX_BYTES)}\n"
+            f"{LOCAL_FILE_FIX_HINT}"
+        )
+
+    files: Dict[str, Any] = {}
+    media: List[Dict[str, Any]] = []
+    for i, entry in enumerate(album_entries):
+        path = entry["path"]
         field = f"file{i}"
         files[field] = (path.name, open(path, "rb"))
-        media.append({"type": media_type, "media": f"attach://{field}"})
+        media.append({"type": entry["type"], "media": f"attach://{field}"})
 
     media[0]["caption"] = caption
     media[0]["parse_mode"] = "Markdown"
@@ -1005,14 +1114,15 @@ async def edit_message_text(
     text: str,
     chat_id: Optional[str] = None,
     parse_mode: Literal["Markdown", "HTML"] = "Markdown",
-    inline_buttons: Optional[List[List[InlineButton]]] = None,
-    reply_keyboard: Optional[List[List[str]]] = None,
-    one_time_keyboard: bool = True,
-    remove_keyboard: bool = False,
+    inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
 ) -> str:
-    """Edit the text or keyboard of a previously sent message (does not work for media albums).
+    """Edit the text or inline keyboard of a previously sent message (does not work for media albums).
 
-    編輯先前已發送的文字訊息內容或鍵盤佈局。
+    編輯先前已發送的文字訊息內容或行內按鈕；未提供 inline_buttons 時會清空
+    既有行內鍵盤。按鈕可傳字串簡寫（文字與 callback_data 同值），
+    callback_data 超過 64 位元組會自動安全截斷。
+    Telegram 的 editMessageText 無法設定或移除底部回覆鍵盤，
+    因此本工具僅提供 inline_buttons 一種按鈕形式。
     """
     target = chat_id or DEFAULT_CHAT_ID
     if not target:
@@ -1025,9 +1135,7 @@ async def edit_message_text(
         "parse_mode": parse_mode,
     }
 
-    markup = _build_reply_markup(
-        inline_buttons, reply_keyboard, one_time_keyboard, remove_keyboard
-    )
+    markup = _build_reply_markup(inline_buttons)
     payload["reply_markup"] = markup if markup else json.dumps({"inline_keyboard": []})
 
     return await _execute_post("editMessageText", payload)
