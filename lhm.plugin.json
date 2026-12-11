@@ -1,7 +1,7 @@
 {
   "identifier": "a19901201-mcp-telegram-agent",
   "name": "MCP Telegram Agent",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Full Telegram Bot control for AI agents via pure Bot API: zero login risk, one Bot Token.",
   "author": "a19901201",
   "authorUrl": "https://github.com/a19901201",
@@ -17,8 +17,50 @@
   "tools": [
     {
       "name": "send_text_message",
-      "description": "Send text messages with Markdown/HTML formatting, silent mode, protection, inline buttons, or custom reply keyboards.\n\n發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護、行內按鈕與底部鍵盤。\n",
+      "description": "Send text messages with Markdown/HTML formatting, silent mode, protection, or inline buttons.\n\n    發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護與行內按鈕。\n    inline_buttons 為二維陣列（每列一列按鈕）；按鈕可傳 InlineButton 物件，\n    或直接傳字串簡寫（文字與 callback_data 同值）。callback_data 未提供時\n    同 text，超過 64 位元組會自動安全截斷。\n    remove_keyboard=True 會移除使用者端殘留的底部鍵盤；因 Telegram 一則訊息\n    僅能帶一種 reply_markup，同時提供 inline_buttons 時以 inline_buttons 為優先。\n    ",
       "inputSchema": {
+        "$defs": {
+          "InlineButton": {
+            "properties": {
+              "text": {
+                "description": "Button label text / 按鈕顯示文字",
+                "title": "Text",
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "URL opened when clicked / 點擊後開啟的外部網址",
+                "title": "Url"
+              },
+              "callback_data": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串（未提供時同 text；超過 64 位元組會安全截斷）",
+                "title": "Callback Data"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "title": "InlineButton",
+            "type": "object"
+          }
+        },
         "properties": {
           "text": {
             "title": "Text",
@@ -60,7 +102,14 @@
               {
                 "items": {
                   "items": {
-                    "$ref": "#/$defs/InlineButton"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/InlineButton"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -73,29 +122,6 @@
             "default": null,
             "title": "Inline Buttons"
           },
-          "reply_keyboard": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reply Keyboard"
-          },
-          "one_time_keyboard": {
-            "default": true,
-            "title": "One Time Keyboard",
-            "type": "boolean"
-          },
           "remove_keyboard": {
             "default": false,
             "title": "Remove Keyboard",
@@ -105,7 +131,51 @@
         "required": [
           "text"
         ],
-        "type": "object",
+        "title": "send_text_messageArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "send_chat_action",
+      "description": "Broadcast ongoing bot status to the user (e.g., typing, uploading document, recording).\n\n    向使用者廣播機器人當前的操作狀態，如打字中、上傳檔案中等。\n    ",
+      "inputSchema": {
+        "properties": {
+          "action": {
+            "default": "typing",
+            "enum": [
+              "typing",
+              "upload_document",
+              "upload_photo",
+              "record_video",
+              "upload_video",
+              "record_voice",
+              "upload_voice",
+              "find_location"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "chat_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Chat Id"
+          }
+        },
+        "title": "send_chat_actionArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "send_local_document",
+      "description": "Send any local file (code, reports, logs, zip, pdf) as a general document.\n\n    傳送本機任何檔案給使用者，涵蓋程式碼、日誌、PDF 與壓縮檔等。\n    單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。\n    ",
+      "inputSchema": {
         "$defs": {
           "InlineButton": {
             "properties": {
@@ -137,7 +207,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串",
+                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串（未提供時同 text；超過 64 位元組會安全截斷）",
                 "title": "Callback Data"
               }
             },
@@ -148,50 +218,6 @@
             "type": "object"
           }
         },
-        "title": "send_text_messageArguments"
-      }
-    },
-    {
-      "name": "send_chat_action",
-      "description": "Broadcast ongoing bot status to the user (e.g., typing, uploading document, recording).\n\n向使用者廣播機器人當前的操作狀態，如打字中、上傳檔案中等。\n",
-      "inputSchema": {
-        "properties": {
-          "action": {
-            "default": "typing",
-            "enum": [
-              "typing",
-              "upload_document",
-              "upload_photo",
-              "record_video",
-              "upload_video",
-              "record_voice",
-              "upload_voice",
-              "find_location"
-            ],
-            "title": "Action",
-            "type": "string"
-          },
-          "chat_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Chat Id"
-          }
-        },
-        "type": "object",
-        "title": "send_chat_actionArguments"
-      }
-    },
-    {
-      "name": "send_local_document",
-      "description": "Send any local file (code, reports, logs, zip, pdf) as a general document.\n\n傳送本機任何檔案給使用者，涵蓋程式碼、日誌、PDF 與壓縮檔等。\n",
-      "inputSchema": {
         "properties": {
           "file_path": {
             "title": "File Path",
@@ -233,7 +259,14 @@
               {
                 "items": {
                   "items": {
-                    "$ref": "#/$defs/InlineButton"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/InlineButton"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -250,7 +283,14 @@
         "required": [
           "file_path"
         ],
-        "type": "object",
+        "title": "send_local_documentArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "send_local_photo",
+      "description": "Send a local image file as a full-preview photo.\n\n    發送本機圖片檔案，以照片預覽格式呈現。單檔上限 10 MB；\n    空檔案或超限會直接回傳錯誤而不上傳。\n    ",
+      "inputSchema": {
         "$defs": {
           "InlineButton": {
             "properties": {
@@ -282,7 +322,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串",
+                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串（未提供時同 text；超過 64 位元組會安全截斷）",
                 "title": "Callback Data"
               }
             },
@@ -293,13 +333,6 @@
             "type": "object"
           }
         },
-        "title": "send_local_documentArguments"
-      }
-    },
-    {
-      "name": "send_local_photo",
-      "description": "Send a local image file as a full-preview photo.\n\n發送本機圖片檔案，以照片預覽格式呈現。\n",
-      "inputSchema": {
         "properties": {
           "photo_path": {
             "title": "Photo Path",
@@ -336,7 +369,14 @@
               {
                 "items": {
                   "items": {
-                    "$ref": "#/$defs/InlineButton"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/InlineButton"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -353,7 +393,14 @@
         "required": [
           "photo_path"
         ],
-        "type": "object",
+        "title": "send_local_photoArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "send_local_video",
+      "description": "Send a local video file (MP4, etc.) as a playable streaming video.\n\n    發送本機影片檔案，以內嵌播放器形式呈現，支援串流播放。\n    單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。\n    ",
+      "inputSchema": {
         "$defs": {
           "InlineButton": {
             "properties": {
@@ -385,7 +432,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串",
+                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串（未提供時同 text；超過 64 位元組會安全截斷）",
                 "title": "Callback Data"
               }
             },
@@ -396,13 +443,6 @@
             "type": "object"
           }
         },
-        "title": "send_local_photoArguments"
-      }
-    },
-    {
-      "name": "send_local_video",
-      "description": "Send a local video file (MP4, etc.) as a playable streaming video.\n\n發送本機影片檔案，以內嵌播放器形式呈現，支援串流播放。\n",
-      "inputSchema": {
         "properties": {
           "video_path": {
             "title": "Video Path",
@@ -471,7 +511,14 @@
               {
                 "items": {
                   "items": {
-                    "$ref": "#/$defs/InlineButton"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/InlineButton"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -488,7 +535,14 @@
         "required": [
           "video_path"
         ],
-        "type": "object",
+        "title": "send_local_videoArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "send_local_audio_or_voice",
+      "description": "Send a local audio file as a music track or a native voice note (OGG/Opus recommended).\n\n    發送本機音訊檔案：mode=audio 以音樂曲目呈現（可附標題與演出者）；\n    mode=voice 以原生語音訊息呈現（建議使用 OGG/Opus 編碼）。\n    單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。\n    ",
+      "inputSchema": {
         "$defs": {
           "InlineButton": {
             "properties": {
@@ -520,7 +574,7 @@
                   }
                 ],
                 "default": null,
-                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串",
+                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串（未提供時同 text；超過 64 位元組會安全截斷）",
                 "title": "Callback Data"
               }
             },
@@ -531,13 +585,6 @@
             "type": "object"
           }
         },
-        "title": "send_local_videoArguments"
-      }
-    },
-    {
-      "name": "send_local_audio_or_voice",
-      "description": "Send a local audio file as a music track or a native voice note (OGG/Opus recommended).\n\n發送本機音訊檔案：mode=audio 以音樂曲目呈現（可附標題與演出者）；\nmode=voice 以原生語音訊息呈現（建議使用 OGG/Opus 編碼）。\n",
-      "inputSchema": {
         "properties": {
           "file_path": {
             "title": "File Path",
@@ -596,7 +643,14 @@
               {
                 "items": {
                   "items": {
-                    "$ref": "#/$defs/InlineButton"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/InlineButton"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -613,55 +667,13 @@
         "required": [
           "file_path"
         ],
-        "type": "object",
-        "$defs": {
-          "InlineButton": {
-            "properties": {
-              "text": {
-                "description": "Button label text / 按鈕顯示文字",
-                "title": "Text",
-                "type": "string"
-              },
-              "url": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "URL opened when clicked / 點擊後開啟的外部網址",
-                "title": "Url"
-              },
-              "callback_data": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串",
-                "title": "Callback Data"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "title": "InlineButton",
-            "type": "object"
-          }
-        },
-        "title": "send_local_audio_or_voiceArguments"
+        "title": "send_local_audio_or_voiceArguments",
+        "type": "object"
       }
     },
     {
       "name": "send_media_album",
-      "description": "Send 2 to 10 local photos or videos as a single grouped album (carousel).\n\n批次發送 2 至 10 個本機圖片或影片，組合成輪播相簿。\n",
+      "description": "Send 2 to 10 local photos or videos as a single grouped album (carousel).\n\n    批次發送 2 至 10 個本機圖片或影片，組合成輪播相簿。\n    單檔照片上限 10 MB、影片上限 50 MB，整組總和上限 50 MB；\n    任一檔案不存在、為空或超限都會直接回傳錯誤而不上傳。\n    ",
       "inputSchema": {
         "properties": {
           "file_paths": {
@@ -702,13 +714,13 @@
         "required": [
           "file_paths"
         ],
-        "type": "object",
-        "title": "send_media_albumArguments"
+        "title": "send_media_albumArguments",
+        "type": "object"
       }
     },
     {
       "name": "send_poll",
-      "description": "Send a poll or quiz card with clickable options.\n\n發送投票或測驗卡片，供使用者點選。type=quiz 時可指定正確選項與解析說明。\n",
+      "description": "Send a poll or quiz card with clickable options.\n\n    發送投票或測驗卡片，供使用者點選。type=quiz 時可指定正確選項與解析說明。\n    ",
       "inputSchema": {
         "properties": {
           "question": {
@@ -775,13 +787,13 @@
           "question",
           "options"
         ],
-        "type": "object",
-        "title": "send_pollArguments"
+        "title": "send_pollArguments",
+        "type": "object"
       }
     },
     {
       "name": "send_location",
-      "description": "Send a geographic location card that opens directly in the map app.\n\n發送地理位置卡片，可直接開啟地圖導航。\n",
+      "description": "Send a geographic location card that opens directly in the map app.\n\n    發送地理位置卡片，可直接開啟地圖導航。\n    ",
       "inputSchema": {
         "properties": {
           "latitude": {
@@ -809,13 +821,13 @@
           "latitude",
           "longitude"
         ],
-        "type": "object",
-        "title": "send_locationArguments"
+        "title": "send_locationArguments",
+        "type": "object"
       }
     },
     {
       "name": "send_contact",
-      "description": "Send a vCard contact so the user can save it to their address book.\n\n發送名片聯絡人，可儲存至通訊錄。\n",
+      "description": "Send a vCard contact so the user can save it to their address book.\n\n    發送名片聯絡人，可儲存至通訊錄。\n    ",
       "inputSchema": {
         "properties": {
           "phone_number": {
@@ -848,13 +860,13 @@
           "phone_number",
           "first_name"
         ],
-        "type": "object",
-        "title": "send_contactArguments"
+        "title": "send_contactArguments",
+        "type": "object"
       }
     },
     {
       "name": "send_dice",
-      "description": "Send an animated random-value emoji (dice, dart, basketball, football, bowling, slot machine).\n\n發送擲骰子等動態隨機結果的動畫元件。\n",
+      "description": "Send an animated random-value emoji (dice, dart, basketball, football, bowling, slot machine).\n\n    發送擲骰子等動態隨機結果的動畫元件。\n    ",
       "inputSchema": {
         "properties": {
           "emoji": {
@@ -883,14 +895,56 @@
             "title": "Chat Id"
           }
         },
-        "type": "object",
-        "title": "send_diceArguments"
+        "title": "send_diceArguments",
+        "type": "object"
       }
     },
     {
       "name": "edit_message_text",
-      "description": "Edit the text or keyboard of a previously sent message (does not work for media albums).\n\n編輯先前已發送的文字訊息內容或鍵盤佈局。\n",
+      "description": "Edit the text or inline keyboard of a previously sent message (does not work for media albums).\n\n    編輯先前已發送的文字訊息內容或行內按鈕；未提供 inline_buttons 時會清空\n    既有行內鍵盤。按鈕可傳字串簡寫（文字與 callback_data 同值），\n    callback_data 超過 64 位元組會自動安全截斷。\n    Telegram 的 editMessageText 無法設定或移除底部回覆鍵盤，\n    因此本工具僅提供 inline_buttons 一種按鈕形式。\n    ",
       "inputSchema": {
+        "$defs": {
+          "InlineButton": {
+            "properties": {
+              "text": {
+                "description": "Button label text / 按鈕顯示文字",
+                "title": "Text",
+                "type": "string"
+              },
+              "url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "URL opened when clicked / 點擊後開啟的外部網址",
+                "title": "Url"
+              },
+              "callback_data": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串（未提供時同 text；超過 64 位元組會安全截斷）",
+                "title": "Callback Data"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "title": "InlineButton",
+            "type": "object"
+          }
+        },
         "properties": {
           "message_id": {
             "title": "Message Id",
@@ -926,7 +980,14 @@
               {
                 "items": {
                   "items": {
-                    "$ref": "#/$defs/InlineButton"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/InlineButton"
+                      }
+                    ]
                   },
                   "type": "array"
                 },
@@ -938,89 +999,19 @@
             ],
             "default": null,
             "title": "Inline Buttons"
-          },
-          "reply_keyboard": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Reply Keyboard"
-          },
-          "one_time_keyboard": {
-            "default": true,
-            "title": "One Time Keyboard",
-            "type": "boolean"
-          },
-          "remove_keyboard": {
-            "default": false,
-            "title": "Remove Keyboard",
-            "type": "boolean"
           }
         },
         "required": [
           "message_id",
           "text"
         ],
-        "type": "object",
-        "$defs": {
-          "InlineButton": {
-            "properties": {
-              "text": {
-                "description": "Button label text / 按鈕顯示文字",
-                "title": "Text",
-                "type": "string"
-              },
-              "url": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "URL opened when clicked / 點擊後開啟的外部網址",
-                "title": "Url"
-              },
-              "callback_data": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null,
-                "description": "Data sent back to the bot / 點擊後回傳機器人的資料字串",
-                "title": "Callback Data"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "title": "InlineButton",
-            "type": "object"
-          }
-        },
-        "title": "edit_message_textArguments"
+        "title": "edit_message_textArguments",
+        "type": "object"
       }
     },
     {
       "name": "delete_message",
-      "description": "Delete a specific message by ID (can only delete messages sent by the bot).\n\n刪除指定 ID 的訊息（僅能刪除機器人自己發送的訊息）。\n",
+      "description": "Delete a specific message by ID (can only delete messages sent by the bot).\n\n    刪除指定 ID 的訊息（僅能刪除機器人自己發送的訊息）。\n    ",
       "inputSchema": {
         "properties": {
           "message_id": {
@@ -1043,13 +1034,13 @@
         "required": [
           "message_id"
         ],
-        "type": "object",
-        "title": "delete_messageArguments"
+        "title": "delete_messageArguments",
+        "type": "object"
       }
     },
     {
       "name": "get_updates",
-      "description": "Fetch pending user updates (messages, button clicks, poll answers) once without waiting.\n\n一次性拉取待處理的更新並歸一化回傳，不等待新訊息。\nchat_id 未傳時使用 TELEGRAM_DEFAULT_CHAT_ID；未設定白名單時回傳設定提示。\ntypes 可選 message、callback_query、poll_answer，預設全部。\nmark_read=False 時不移動 offset，同一批訊息下次仍會回傳（預設會讀取並推進）。\nauto_answer=True（預設，僅 mark_read=True 時生效）時，回傳的 callback_query\n會當下立即以通用提示應答，payload 標記 auto_answered=True，消除取回後\n手動應答超過有效窗口（query is too old）的競態；應答失敗時改標記\nauto_answer_error，不影響更新回傳。需要自訂提示文字、show_alert 或 url\n時設 auto_answer=False，改以 answer_callback_query 手動應答。\nlimit 只限制單次回傳筆數：offset 僅推進到實際回傳的最後一筆，\n截斷的其餘符合項目會留待下次呼叫（因此其應答也延後到下一頁取回時）；無符合項時整批消耗（含白名單外\n與 types 以外的更新）以免積壓堆積——offset 為單一串流，無法單獨\n保留某個型別或某間聊天室的更新。\n注意：首次呼叫（尚無狀態檔）時 Telegram 會回傳全部未確認的 pending\nupdates，且 mark_read 預設 true 會將其讀取推進；若不想消耗歷史積壓，\n第一次呼叫請先以 mark_read=False 預覽。\n",
+      "description": "Fetch pending user updates (messages, button clicks, poll answers) once without waiting.\n\n    一次性拉取待處理的更新並歸一化回傳，不等待新訊息。\n    chat_id 未傳時使用 TELEGRAM_DEFAULT_CHAT_ID；未設定白名單時回傳設定提示。\n    types 可選 message、callback_query、poll_answer，預設全部。\n    mark_read=False 時不移動 offset，同一批訊息下次仍會回傳（預設會讀取並推進）。\n    auto_answer=True（預設，僅 mark_read=True 時生效）時，回傳的 callback_query\n    會當下立即以通用提示應答，payload 標記 auto_answered=True，消除取回後\n    手動應答超過有效窗口（query is too old）的競態；應答失敗時改標記\n    auto_answer_error，不影響更新回傳。需要自訂提示文字、show_alert 或 url\n    時設 auto_answer=False，改以 answer_callback_query 手動應答。\n    limit 只限制單次回傳筆數：offset 僅推進到實際回傳的最後一筆，\n    截斷的其餘符合項目會留待下次呼叫（因此其應答也延後到下一頁取回時）；\n    無符合項時整批消耗（含白名單外與 types 以外的更新）以免積壓堆積——\n    offset 為單一串流，無法單獨保留某個型別或某間聊天室的更新。\n    注意：首次呼叫（尚無狀態檔）時 Telegram 會回傳全部未確認的 pending\n    updates，且 mark_read 預設 true 會將其讀取推進；若不想消耗歷史積壓，\n    第一次呼叫請先以 mark_read=False 預覽。\n    ",
       "inputSchema": {
         "properties": {
           "chat_id": {
@@ -1100,13 +1091,13 @@
             "type": "boolean"
           }
         },
-        "type": "object",
-        "title": "get_updatesArguments"
+        "title": "get_updatesArguments",
+        "type": "object"
       }
     },
     {
       "name": "wait_for_reply",
-      "description": "Wait for the next user reply (message, button click, or poll answer) via long polling.\n\n長輪詢等待使用者下一則回覆（訊息／按鈕點擊／投票作答）。\n連續長輪詢（每段最長 10 秒）直到 timeout 秒內出現符合項目或逾時；\npoll_interval 僅用於網路錯誤後的退避等待（至少 1 秒），正常情況下不會隔段輪詢。\nauto_answer=True（預設）時，回傳的 callback_query 會當下立即以通用提示\n應答，payload 標記 auto_answered=True，不需也切勿再用 answer_callback_query\n重複應答（將收到 query is too old）；應答失敗時改標記 auto_answer_error。\n需要自訂提示文字、show_alert 或 url 時設 auto_answer=False。\n未設定白名單時回傳設定提示，請 AI 提醒使用者補上 TELEGRAM_ALLOWED_CHAT_IDS 後重啟。\n注意：\n- 首次呼叫（尚無狀態檔）時會先撈回全部 pending updates，最舊的先被\n  比對回傳；建議先以 get_updates(mark_read=False) 預覽確認沒有積壓。\n- types 以外的更新仍會被讀取推進（offset 單一串流，無法單獨保留）；\n  若等待訊息期間按鈕被點擊，該 callback_query 會被消耗而不回傳，\n  需要接收點擊事件時請讓 types 涵蓋 callback_query。\n",
+      "description": "Wait for the next user reply (message, button click, or poll answer) via long polling.\n\n    長輪詢等待使用者下一則回覆（訊息／按鈕點擊／投票作答）。\n    連續長輪詢（每段最長 10 秒）直到 timeout 秒內出現符合項目或逾時；\n    poll_interval 僅用於網路錯誤後的退避等待（至少 1 秒），正常情況下不會隔段輪詢。\n    auto_answer=True（預設）時，回傳的 callback_query 會當下立即以通用提示\n    應答，payload 標記 auto_answered=True，不需也切勿再用 answer_callback_query\n    重複應答（將收到 query is too old）；應答失敗時改標記 auto_answer_error。\n    需要自訂提示文字、show_alert 或 url 時設 auto_answer=False。\n    未設定白名單時回傳設定提示，請 AI 提醒使用者補上 TELEGRAM_ALLOWED_CHAT_IDS 後重啟。\n    注意：\n    - 首次呼叫（尚無狀態檔）時會先撈回全部 pending updates，最舊的先被\n      比對回傳；建議先以 get_updates(mark_read=False) 預覽確認沒有積壓。\n    - types 以外的更新仍會被讀取推進（offset 單一串流，無法單獨保留）；\n      若等待訊息期間按鈕被點擊，該 callback_query 會被消耗而不回傳，\n      需要接收點擊事件時請讓 types 涵蓋 callback_query。\n    ",
       "inputSchema": {
         "properties": {
           "chat_id": {
@@ -1157,13 +1148,13 @@
             "type": "boolean"
           }
         },
-        "type": "object",
-        "title": "wait_for_replyArguments"
+        "title": "wait_for_replyArguments",
+        "type": "object"
       }
     },
     {
       "name": "answer_callback_query",
-      "description": "Acknowledge a callback button press so the loading spinner on the button stops.\n\n對使用者點擊的行內按鈕回應，關閉按鈕上的載入動畫；text 可顯示小提示。\ncallback_query_id 來自 get_updates / wait_for_reply 的 callback_query 事件。\n\nurl 傳入時以開啟網址取代 text 提示（須為 http/https 開頭），\n並與 text 互斥（兩者不可同時傳入）；cache_time 為結果快取秒數\n（0-604800），預設 0。\nshow_alert=True 時必須帶 text，否則回傳錯誤。\n注意：callback_query 只有數秒有效，get_updates / wait_for_reply 回傳後\n應立刻呼叫本工具；輪詢架構下若間隔過長會收到 query is too old，\n建議搭配 wait_for_reply 的長輪詢，或背景常駐輪詢並立即應答。\n",
+      "description": "Acknowledge a callback button press so the loading spinner on the button stops.\n\n    對使用者點擊的行內按鈕回應，關閉按鈕上的載入動畫；text 可顯示小提示。\n    callback_query_id 來自 get_updates / wait_for_reply 的 callback_query 事件。\n\n    url 傳入時以開啟網址取代 text 提示（須為 http/https 開頭），\n    並與 text 互斥（兩者不可同時傳入）；cache_time 為結果快取秒數\n    （0-604800），預設 0。\n    show_alert=True 時必須帶 text，否則回傳錯誤。\n    注意：callback_query 只有數秒有效，get_updates / wait_for_reply 回傳後\n    應立刻呼叫本工具；輪詢架構下若間隔過長會收到 query is too old，\n    建議搭配 wait_for_reply 的長輪詢，或背景常駐輪詢並立即應答。\n    ",
       "inputSchema": {
         "properties": {
           "callback_query_id": {
@@ -1201,8 +1192,8 @@
         "required": [
           "callback_query_id"
         ],
-        "type": "object",
-        "title": "answer_callback_queryArguments"
+        "title": "answer_callback_queryArguments",
+        "type": "object"
       }
     }
   ]
