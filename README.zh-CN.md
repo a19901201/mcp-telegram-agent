@@ -80,7 +80,7 @@
   "mcpServers": {
     "Telegram": {
       "command": "uvx",
-      "args": ["mcp-telegram-agent"],
+      "args": ["mcp-telegram-agent@latest"],
       "env": {
         "TELEGRAM_BOT_TOKEN": "你的_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "你的_CHAT_ID",
@@ -91,6 +91,8 @@
   }
 }
 ```
+
+> ℹ️ **启动参数请固定使用 `@latest`。** 直接写 `uvx mcp-telegram-agent` 时，uv 会复用已有缓存的构建，服务器可能永远停留在旧版；改用 `mcp-telegram-agent@latest` 会在每次启动时重新向 PyPI 解析最新版本（首次冷启动会多花几秒）。
 
 > 💡 **四个环境变量皆为可选。** 缺少任一变量时服务器仍会正常启动，只在实际调用相关工具时，返回清晰的错误说明。各变量作用：
 

@@ -83,7 +83,7 @@ This single block enables both **sending** and **interactive receive** — just 
   "mcpServers": {
     "Telegram": {
       "command": "uvx",
-      "args": ["mcp-telegram-agent"],
+      "args": ["mcp-telegram-agent@latest"],
       "env": {
         "TELEGRAM_BOT_TOKEN": "YOUR_TELEGRAM_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "YOUR_CHAT_ID",
@@ -94,6 +94,8 @@ This single block enables both **sending** and **interactive receive** — just 
   }
 }
 ```
+
+> ℹ️ **Always launch with `@latest`.** Plain `uvx mcp-telegram-agent` lets uv reuse whatever build it already cached, so the server can silently stay on an old release forever; `mcp-telegram-agent@latest` re-resolves the newest PyPI version on every launch (the first cold start takes a few extra seconds).
 
 > 💡 **All four environment variables are optional.** If one is missing, the server still starts normally — it returns a clear, human-readable error only when a tool call actually needs it. What each variable does:
 
