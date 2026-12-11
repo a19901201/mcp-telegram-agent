@@ -11,7 +11,7 @@ A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot cap
 
 [![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
-[![PyPI Downloads](https://img.shields.io/pypi/dm/mcp-telegram-agent?color=green)](https://pypi.org/project/mcp-telegram-agent/)
+[![PyPI Downloads](https://static.pepy.tech/personalized-badge/mcp-telegram-agent?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=BLUE&left_text=downloads)](https://pepy.tech/projects/mcp-telegram-agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
@@ -122,22 +122,24 @@ The recommended configuration already fills in both allowlists, so `get_updates`
 
 | Tool | Description |
 | --- | --- |
-| `send_text_message` | Send Markdown/HTML text with inline buttons or custom reply keyboards. |
-| `send_local_document` | Send any local file (PDF, CSV, code, logs, archives). |
-| `send_local_photo` | Send image files with captions and inline buttons. |
-| `send_local_video` | Send video files as native players. |
-| `send_local_audio_or_voice` | Send music tracks or native voice audio notes. |
-| `send_media_album` | Deliver 2 to 10 photos or videos as a grouped carousel. |
+| `send_text_message` | Send Markdown/HTML text with inline buttons; can also clear a stale reply keyboard. |
+| `send_local_document` | Send any local file (PDF, CSV, code, logs, archives); 50 MB per file. |
+| `send_local_photo` | Send image files with captions and inline buttons; 10 MB per file. |
+| `send_local_video` | Send video files as native players; 50 MB per file. |
+| `send_local_audio_or_voice` | Send music tracks or native voice notes; 50 MB per file. |
+| `send_media_album` | Deliver 2 to 10 photos or videos as a grouped carousel; 10 MB per photo, 50 MB per video, 50 MB total. |
 | `send_poll` | Create interactive single/multiple choice polls or scored quizzes. |
 | `send_location` | Broadcast map location points via coordinates. |
 | `send_contact` | Share phone contact cards. |
 | `send_dice` | Send animated dice, basketball, football, or slot machines. |
 | `send_chat_action` | Display temporary bot statuses (typing, uploading). |
-| `edit_message_text` | Dynamically update previously sent text and keyboards. |
+| `edit_message_text` | Update the text or inline buttons of a sent message (reply keyboards excluded); omitting `inline_buttons` clears them. |
 | `delete_message` | Clean up or remove specific messages. |
 | `get_updates` | Fetch pending updates once (messages, button clicks, poll answers) without waiting. |
 | `wait_for_reply` | Long-poll until the next user reply arrives, with a timeout. |
 | `answer_callback_query` | Acknowledge a button press to stop its loading spinner; optional alert text or URL. |
+
+> ℹ️ **Button shorthand & file limits:** each inline button may be a full object (`text` plus `url` or `callback_data`) or a plain string shorthand (label and `callback_data` share the same value); `callback_data` longer than 64 bytes is safely truncated. Local files are validated before upload — a 0-byte or oversized file returns an error instead of a failed upload. `edit_message_text` only manages inline buttons and cannot set or clear the bottom reply keyboard.
 
 ---
 
@@ -271,3 +273,9 @@ Once configured, simply talk to your AI agent in natural language — it picks t
 
 This project is licensed under the MIT License.
 
+
+---
+
+## MCP Registry
+
+[![mcp-telegram-agent MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/a19901201/mcp-telegram-agent/badges/score.svg)](https://glama.ai/mcp/servers/a19901201/mcp-telegram-agent)
