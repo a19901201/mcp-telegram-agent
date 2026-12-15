@@ -87,8 +87,8 @@ This single block enables both **sending** and **interactive receive** — just 
       "env": {
         "TELEGRAM_BOT_TOKEN": "YOUR_TELEGRAM_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "YOUR_CHAT_ID",
-        "TELEGRAM_ALLOWED_CHAT_IDS": "123456789,-1001234567890",
-        "TELEGRAM_ALLOWED_USER_IDS": "123456789"
+        "TELEGRAM_ALLOWED_CHAT_IDS": "YOUR_CHAT_ID,YOUR_SECOND_CHAT_ID",
+        "TELEGRAM_ALLOWED_USER_IDS": "YOUR_USER_ID"
       }
     }
   }
@@ -129,9 +129,9 @@ To keep the token out of the settings file, put the `${env:...}` placeholder in 
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--chat-id", "123456789",
-        "--allowed-chat-ids", "123456789,-1001234567890",
-        "--allowed-user-ids", "123456789"
+        "--chat-id", "YOUR_CHAT_ID",
+        "--allowed-chat-ids", "YOUR_CHAT_ID,YOUR_SECOND_CHAT_ID",
+        "--allowed-user-ids", "YOUR_USER_ID"
       ],
       "env": {
         "TELEGRAM_BOT_TOKEN": "${env:MY_TELEGRAM_BOT_TOKEN}"

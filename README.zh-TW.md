@@ -84,8 +84,8 @@
       "env": {
         "TELEGRAM_BOT_TOKEN": "你的_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "你的_CHAT_ID",
-        "TELEGRAM_ALLOWED_CHAT_IDS": "123456789,-1001234567890",
-        "TELEGRAM_ALLOWED_USER_IDS": "123456789"
+        "TELEGRAM_ALLOWED_CHAT_IDS": "你的_CHAT_ID,你的第二個_CHAT_ID",
+        "TELEGRAM_ALLOWED_USER_IDS": "你的_USER_ID"
       }
     }
   }
@@ -126,9 +126,9 @@
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--chat-id", "123456789",
-        "--allowed-chat-ids", "123456789,-1001234567890",
-        "--allowed-user-ids", "123456789"
+        "--chat-id", "你的_CHAT_ID",
+        "--allowed-chat-ids", "你的_CHAT_ID,你的第二個_CHAT_ID",
+        "--allowed-user-ids", "你的_USER_ID"
       ],
       "env": {
         "TELEGRAM_BOT_TOKEN": "${env:MY_TELEGRAM_BOT_TOKEN}"
