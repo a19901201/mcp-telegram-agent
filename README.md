@@ -106,6 +106,40 @@ This single block enables both **sending** and **interactive receive** — just 
 
 > 💡 For a credential-free trial run, omit the whole `env` block and fill in the pieces as the tool error messages instruct.
 
+#### 🖥️ Command-Line Options (Optional)
+
+Every CLI option is optional and takes precedence over the matching environment variable. Omitting all options keeps the environment-variable-only startup behavior unchanged.
+
+* `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token or the **name of an environment variable** that holds it. Both forms are accepted:
+  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — used directly as a plaintext token (overrides `TELEGRAM_BOT_TOKEN`).
+  * `--token WSV_TELEGRAM_BOT_TOKEN` — resolved from that environment variable (overrides `TELEGRAM_BOT_TOKEN`). **Recommended for MCP configs:** the plaintext token never appears in the settings file or the process command line. If the named variable is unset or empty, the server reports that variable and does **not** fall back to `TELEGRAM_BOT_TOKEN`.
+  * Unexpanded host placeholders such as `${env:FOO}` are rejected immediately with a guidance error, without sending any API request; pass the plain variable name instead (`--token WSV_...`).
+  * An invalid value (neither token nor variable-name format) is rejected without sending any API request, and error messages never echo token contents.
+* `--chat-id <CHAT_ID>` — default target chat ID used when a tool omits `chat_id`; overrides `TELEGRAM_DEFAULT_CHAT_ID`.
+* `--allowed-chat-ids <IDS>` — comma-separated chat allowlist for receive tools; overrides `TELEGRAM_ALLOWED_CHAT_IDS`.
+* `--allowed-user-ids <IDS>` — comma-separated user allowlist for receive tools; overrides `TELEGRAM_ALLOWED_USER_IDS`.
+
+Example MCP config using CLI arguments (recommended `--token` form passes the environment variable name, not the token itself):
+
+```json
+{
+  "mcpServers": {
+    "Telegram": {
+      "command": "uvx",
+      "args": [
+        "mcp-telegram-agent@latest",
+        "--token", "WSV_TELEGRAM_BOT_TOKEN",
+        "--chat-id", "123456789",
+        "--allowed-chat-ids", "123456789,-1001234567890",
+        "--allowed-user-ids", "123456789"
+      ]
+    }
+  }
+}
+```
+
+> ℹ️ Run `mcp-telegram-agent --help` (or `tg-agent --help`) to see all options. The CLI never prints anything to `stdout` during normal startup or tool execution, so the MCP stdio JSON-RPC stream stays clean.
+
 ### 6️⃣ Interactive Receive (Allowlist) Behavior
 
 The recommended configuration already fills in both allowlists, so `get_updates` / `wait_for_reply` can fetch or long-poll your replies. Behavior details:

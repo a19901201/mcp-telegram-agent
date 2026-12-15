@@ -103,6 +103,40 @@
 
 > 💡 想先进行不带凭证的试运行，可整段省略 `env` 区块，之后依工具返回的错误提示逐项补齐即可。
 
+#### 🖥️ 命令行参数（可选）
+
+所有 CLI 参数均为选填，且优先于对应的环境变量；全部省略时，行为与仅靠环境变量启动完全相同。
+
+* `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token，或存放 Token 的**环境变量名称**，两种写法皆支持：
+  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作为明文 Token 使用（优先于 `TELEGRAM_BOT_TOKEN`）。
+  * `--token WSV_TELEGRAM_BOT_TOKEN` — 从该环境变量读取实际 Token（优先于 `TELEGRAM_BOT_TOKEN`）。**MCP 配置文件建议使用这种写法**：明文 Token 不会出现在配置文件与进程命令行中。若指定的变量未设置或为空，服务器会明确回报该变量，且**不会**回退读取 `TELEGRAM_BOT_TOKEN`。
+  * 值含未展开的宿主占位符（如 `${env:FOO}`）会立即拦截并返回引导错误，不发出任何 API 请求；请改传纯环境变量名称（`--token WSV_...`）。
+  * 既不是 Token 也不是环境变量名称格式的值会被拒绝且不发出 API 请求；所有错误信息都不会输出 Token 内容。
+* `--chat-id <CHAT_ID>` — 默认目标聊天室 ID，工具未提供 `chat_id` 时使用；优先于 `TELEGRAM_DEFAULT_CHAT_ID`。
+* `--allowed-chat-ids <IDS>` — 互动接收工具的聊天室白名单（逗号分隔）；优先于 `TELEGRAM_ALLOWED_CHAT_IDS`。
+* `--allowed-user-ids <IDS>` — 互动接收工具的用户白名单（逗号分隔）；优先于 `TELEGRAM_ALLOWED_USER_IDS`。
+
+使用 CLI 参数的 MCP 配置示例（建议的 `--token` 写法传环境变量名称而非 Token 本身）：
+
+```json
+{
+  "mcpServers": {
+    "Telegram": {
+      "command": "uvx",
+      "args": [
+        "mcp-telegram-agent@latest",
+        "--token", "WSV_TELEGRAM_BOT_TOKEN",
+        "--chat-id", "123456789",
+        "--allowed-chat-ids", "123456789,-1001234567890",
+        "--allowed-user-ids", "123456789"
+      ]
+    }
+  }
+}
+```
+
+> ℹ️ 可执行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有选项。正常启动与工具执行期间不会向 `stdout` 打印任何文字，确保 MCP stdio JSON-RPC 流不受污染。
+
 ### 6️⃣ 互动接收（白名单）行为
 
 推荐配置已同时填入两份白名单，`get_updates` / `wait_for_reply` 因此可拉取或长轮询你的回复。行为细节：
