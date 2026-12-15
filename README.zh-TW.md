@@ -105,18 +105,19 @@
 
 #### 🖥️ 命令列參數（選用）
 
-所有 CLI 參數皆為選填，且優先於對應的環境變數；全部省略時，行為與僅靠環境變數啟動完全相同。
+所有 CLI 參數皆為選填，且優先於對應的環境變數；全部省略時，行為與僅靠環境變數啟動完全相同。若不想在設定檔中放明文 Token，可使用以下寫法。
 
-* `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token，或存放 Token 的**環境變數名稱**，兩種寫法皆支援：
-  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作為明文 Token 使用（優先於 `TELEGRAM_BOT_TOKEN`）。
-  * `--token MY_TELEGRAM_BOT_TOKEN` — 從該環境變數讀取實際 Token（優先於 `TELEGRAM_BOT_TOKEN`）。請把 `MY_TELEGRAM_BOT_TOKEN` 換成你環境中實際存放 Token 的環境變數名稱，名稱可自訂。**MCP 設定檔建議使用這個寫法**：先在自己的作業系統或 shell 環境設定該變數，明文 Token 就不會出現在設定檔與行程命令列中。若指定的變數未設定或為空，伺服器會明確回報該變數，且**不會**退回讀取 `TELEGRAM_BOT_TOKEN`。
-  * 值含未展開的宿主佔位符（如 `${env:FOO}`）會立即攔截並回報引導錯誤，不發出任何 API 請求；請改傳純環境變數名稱（例如 `--token MY_TELEGRAM_BOT_TOKEN`）。
-  * 既不是 Token 也不是環境變數名稱格式的值會被拒絕且不發出 API 請求；所有錯誤訊息都不會輸出 Token 內容。
+* `--token <TOKEN_OR_ENV_NAME>` — 可傳明文 Token、純環境變數名稱，或單一 `${env:變數名稱}` 佔位符（優先於 `TELEGRAM_BOT_TOKEN`）：
+  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作為明文 Token；不建議寫在共用設定檔。
+  * `--token MY_TELEGRAM_BOT_TOKEN` — 從該環境變數讀取 Token，適合宿主會把環境變數傳入 MCP 子行程的情況。
+  * `--token ${env:MY_TELEGRAM_BOT_TOKEN}` — 同樣從該環境變數解析；若宿主沒有展開 `${env:...}`，伺服器會自行解析。
+  * `env` 區塊中的 `TELEGRAM_BOT_TOKEN` 也可填單一 `${env:變數名稱}`。Windows 上若行程環境讀不到該變數，會備援讀取使用者環境變數登錄檔 `HKCU\Environment`。
+  * 具名變數未設定或為空時，伺服器會明確回報該變數，**不會**退回其他變數，也不發出 API 請求；其他 `${...}` 形式（如 `${FOO}` 或夾雜其他文字的佔位符）與無效值同樣會被拒絕且不發請求，錯誤訊息不會輸出 Token 內容。
 * `--chat-id <CHAT_ID>` — 預設目標聊天室 ID，工具未提供 `chat_id` 時使用；優先於 `TELEGRAM_DEFAULT_CHAT_ID`。
 * `--allowed-chat-ids <IDS>` — 互動接收工具的聊天室白名單（逗號分隔）；優先於 `TELEGRAM_ALLOWED_CHAT_IDS`。
 * `--allowed-user-ids <IDS>` — 互動接收工具的使用者白名單（逗號分隔）；優先於 `TELEGRAM_ALLOWED_USER_IDS`。
 
-使用 CLI 參數的 MCP 設定範例（請先在環境設定 `MY_TELEGRAM_BOT_TOKEN`，變數名稱可自訂）：
+若想讓 Token 不出現在設定檔，可把 `${env:...}` 佔位符放在 `env` 區塊，`args` 只放非機密參數（推薦給會過濾子行程環境變數的宿主，例如 VS Code 類擴充套件）：
 
 ```json
 {
@@ -125,17 +126,19 @@
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--token", "MY_TELEGRAM_BOT_TOKEN",
         "--chat-id", "123456789",
         "--allowed-chat-ids", "123456789,-1001234567890",
         "--allowed-user-ids", "123456789"
-      ]
+      ],
+      "env": {
+        "TELEGRAM_BOT_TOKEN": "${env:MY_TELEGRAM_BOT_TOKEN}"
+      }
     }
   }
 }
 ```
 
-> ℹ️ 可執行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有選項。正常啟動與工具執行期間不會向 `stdout` 印出任何文字，確保 MCP stdio JSON-RPC 串流不受污染。
+> ℹ️ 請把 `MY_TELEGRAM_BOT_TOKEN` 換成你環境中實際存放 Token 的變數名稱。若宿主會自行展開 `${env:...}`，伺服器會收到展開後的 Token；若不會，伺服器會自行讀取該變數。可執行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有選項。正常啟動與工具執行期間不會向 `stdout` 印出任何文字，確保 MCP stdio JSON-RPC 串流不受污染。
 
 ### 6️⃣ 互動接收（白名單）行為
 

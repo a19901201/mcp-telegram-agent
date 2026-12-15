@@ -44,8 +44,10 @@ _ALLOWED_USER_IDS_ENV = "TELEGRAM_ALLOWED_USER_IDS"
 _BOT_TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]+$")
 # 環境變數名稱格式；純字母、底線或數字（不可數字開頭）
 _ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-# 未展開的宿主佔位符，例如 ${env:WSV_...}
+# 未展開的宿主佔位符，例如 ${env:MY_TELEGRAM_BOT_TOKEN}
 _PLACEHOLDER_RE = re.compile(r"\$\{[^}]*\}")
+# 完整且單一的 ${env:變數名稱} 佔位符，由套件自身解析
+_ENV_PLACEHOLDER_RE = re.compile(r"^\$\{env:([A-Za-z_][A-Za-z0-9_]*)\}$")
 
 
 def configure(
@@ -72,6 +74,39 @@ def _has_placeholder(value: str) -> bool:
     return "${" in value or bool(_PLACEHOLDER_RE.search(value))
 
 
+def _extract_env_placeholder(value: str) -> Optional[str]:
+    """若 value 是完整的 `${env:NAME}` 形式，回傳 NAME；否則回傳 None。"""
+    match = _ENV_PLACEHOLDER_RE.match(value)
+    return match.group(1) if match else None
+
+
+def _windows_user_env(name: str) -> Optional[str]:
+    r"""從 Windows 使用者環境變數登錄檔 HKCU\Environment 讀取指定變數。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            value, _value_type = winreg.QueryValueEx(key, name)
+    except OSError:
+        return None
+    return value if isinstance(value, str) else None
+
+
+def _lookup_env_value(name: str) -> Optional[str]:
+    """讀取環境變數值：先查行程環境，Windows 再備援查使用者環境變數登錄檔。"""
+    value = os.environ.get(name)
+    if value is not None and value.strip():
+        return value
+    fallback = _windows_user_env(name)
+    if fallback is not None and fallback.strip():
+        return fallback
+    return None
+
+
 def _redact_token(message: str, token: Optional[str]) -> str:
     """從錯誤訊息中遮罩所有可能出現的 Token 字串（含 URL 編碼形式）。"""
     if not token:
@@ -84,19 +119,19 @@ def _redact_token(message: str, token: Optional[str]) -> str:
 
 
 def _placeholder_error(source: str, env_hint: str) -> str:
-    """產生未展開佔位符的錯誤訊息（不輸出實際佔位符內容）。"""
+    """產生未支援或未展開佔位符的錯誤訊息（不輸出實際佔位符內容）。"""
     return (
-        f"Error: {source} contains an unexpanded placeholder (`${{...}}`). "
-        "Do not send an API request with it; pass a plain environment variable "
-        f"name instead, for example `--token {env_hint}`. / "
-        f"錯誤：{source} 為未展開的佔位符（`${{...}}`），未發出 API 請求；"
-        f"請改傳純環境變數名稱，例如 `--token {env_hint}`。"
+        f"Error: {source} contains an unsupported or unexpanded placeholder (`${{...}}`). "
+        "No API request was sent; use a single `${env:VARIABLE_NAME}` placeholder "
+        f"or a plain environment variable name, for example `--token {env_hint}`. / "
+        f"錯誤：{source} 含未支援或未展開的佔位符（`${{...}}`），未發出 API 請求；"
+        f"請改用單一 `${{env:環境變數名稱}}` 或純環境變數名稱，例如 `--token {env_hint}`。"
     )
 
 
 def _resolve_named_token(env_name: str, source: str) -> Tuple[Optional[str], Optional[str]]:
     """從指定的環境變數讀取實際 Bot Token；失敗時回傳明確錯誤且不 fallback。"""
-    value = os.environ.get(env_name)
+    value = _lookup_env_value(env_name)
     if value is None or not value.strip():
         return None, (
             f"Error: Environment variable {env_name} referenced by {source} is not set or empty. "
@@ -107,7 +142,7 @@ def _resolve_named_token(env_name: str, source: str) -> Tuple[Optional[str], Opt
     value = value.strip()
     if _has_placeholder(value):
         return None, _placeholder_error(
-            f"environment variable {env_name}", env_name
+            f"environment variable {env_name}", "MY_TELEGRAM_BOT_TOKEN"
         )
     if not _BOT_TOKEN_RE.match(value):
         return None, (
@@ -118,10 +153,12 @@ def _resolve_named_token(env_name: str, source: str) -> Tuple[Optional[str], Opt
 
 
 def resolve_bot_token() -> Tuple[Optional[str], Optional[str]]:
-    """解析最終生效的 Bot Token；回傳 (token, error_message)。
+    r"""解析最終生效的 Bot Token；回傳 (token, error_message)。
 
     優先順序：--token CLI 參數 > 環境變數 TELEGRAM_BOT_TOKEN。
-    --token 可為環境變數名稱（從 os.environ 取值，不 fallback）或明文 Token。
+    --token 與 TELEGRAM_BOT_TOKEN 皆可為明文 Token、純環境變數名稱，
+    或單一 `${env:變數名稱}` 佔位符；具名變數未設定時不 fallback 到其他變數。
+    Windows 上行程環境讀不到時會備援讀取 HKCU\Environment。
     任何錯誤訊息皆不包含 Token 或佔位符實際內容。
     """
     if _CLI_TOKEN is not None:
@@ -130,8 +167,11 @@ def resolve_bot_token() -> Tuple[Optional[str], Optional[str]]:
             return None, (
                 "Error: --token value is empty. / 錯誤：--token 的值不可為空"
             )
+        placeholder_name = _extract_env_placeholder(raw)
+        if placeholder_name is not None:
+            return _resolve_named_token(placeholder_name, "CLI --token")
         if _has_placeholder(raw):
-            return None, _placeholder_error("--token value", "WSV_TELEGRAM_BOT_TOKEN")
+            return None, _placeholder_error("--token value", "MY_TELEGRAM_BOT_TOKEN")
         if _BOT_TOKEN_RE.match(raw):
             return raw, None
         if _ENV_VAR_NAME_RE.match(raw):
@@ -146,9 +186,12 @@ def resolve_bot_token() -> Tuple[Optional[str], Optional[str]]:
     if raw is None or not raw.strip():
         return None, MISSING_BOT_TOKEN
     raw = raw.strip()
+    placeholder_name = _extract_env_placeholder(raw)
+    if placeholder_name is not None:
+        return _resolve_named_token(placeholder_name, _BOT_TOKEN_ENV)
     if _has_placeholder(raw):
         return None, _placeholder_error(
-            _BOT_TOKEN_ENV, "WSV_TELEGRAM_BOT_TOKEN"
+            _BOT_TOKEN_ENV, "MY_TELEGRAM_BOT_TOKEN"
         )
     if not _BOT_TOKEN_RE.match(raw):
         return None, (
