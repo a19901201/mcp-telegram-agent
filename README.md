@@ -112,14 +112,14 @@ Every CLI option is optional and takes precedence over the matching environment 
 
 * `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token or the **name of an environment variable** that holds it. Both forms are accepted:
   * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — used directly as a plaintext token (overrides `TELEGRAM_BOT_TOKEN`).
-  * `--token WSV_TELEGRAM_BOT_TOKEN` — resolved from that environment variable (overrides `TELEGRAM_BOT_TOKEN`). **Recommended for MCP configs:** the plaintext token never appears in the settings file or the process command line. If the named variable is unset or empty, the server reports that variable and does **not** fall back to `TELEGRAM_BOT_TOKEN`.
-  * Unexpanded host placeholders such as `${env:FOO}` are rejected immediately with a guidance error, without sending any API request; pass the plain variable name instead (`--token WSV_...`).
+  * `--token MY_TELEGRAM_BOT_TOKEN` — resolved from that environment variable (overrides `TELEGRAM_BOT_TOKEN`). Replace `MY_TELEGRAM_BOT_TOKEN` with the name of the environment variable that holds your token; any valid variable name works. **Recommended for MCP configs:** set the variable in your own OS or shell environment first, and the plaintext token never appears in the settings file or the process command line. If the named variable is unset or empty, the server reports that variable and does **not** fall back to `TELEGRAM_BOT_TOKEN`.
+  * Unexpanded host placeholders such as `${env:FOO}` are rejected immediately with a guidance error, without sending any API request; pass the plain variable name instead (e.g. `--token MY_TELEGRAM_BOT_TOKEN`).
   * An invalid value (neither token nor variable-name format) is rejected without sending any API request, and error messages never echo token contents.
 * `--chat-id <CHAT_ID>` — default target chat ID used when a tool omits `chat_id`; overrides `TELEGRAM_DEFAULT_CHAT_ID`.
 * `--allowed-chat-ids <IDS>` — comma-separated chat allowlist for receive tools; overrides `TELEGRAM_ALLOWED_CHAT_IDS`.
 * `--allowed-user-ids <IDS>` — comma-separated user allowlist for receive tools; overrides `TELEGRAM_ALLOWED_USER_IDS`.
 
-Example MCP config using CLI arguments (recommended `--token` form passes the environment variable name, not the token itself):
+Example MCP config using CLI arguments (set `MY_TELEGRAM_BOT_TOKEN` in your environment first; you may use any variable name):
 
 ```json
 {
@@ -128,7 +128,7 @@ Example MCP config using CLI arguments (recommended `--token` form passes the en
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--token", "WSV_TELEGRAM_BOT_TOKEN",
+        "--token", "MY_TELEGRAM_BOT_TOKEN",
         "--chat-id", "123456789",
         "--allowed-chat-ids", "123456789,-1001234567890",
         "--allowed-user-ids", "123456789"
