@@ -5,12 +5,16 @@
 （long polling，不使用 webhook）接收使用者回覆的互動工具。
 """
 
+import argparse
 import asyncio
 import json
 import os
+import re
+import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from urllib.parse import quote
 
 import httpx
 
@@ -23,15 +27,166 @@ from pydantic import BaseModel, Field
 
 mcp = MCPServer("TelegramAgentMCP")
 
-# 兩個環境變數皆為選填：未設定時伺服器仍可正常啟動，
-# 僅在實際呼叫需要權杖或預設 chat_id 的工具時回傳錯誤說明。
-BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN")
-DEFAULT_CHAT_ID = os.environ.get("TELEGRAM_DEFAULT_CHAT_ID")
-# 白名單：使用者必須主動設定才會收到互動回覆；未設定時接收工具會回傳
-# 設定提示，讓 AI 知道需要補上 TELEGRAM_ALLOWED_CHAT_IDS 後重試。
-ALLOWED_CHAT_IDS = os.environ.get("TELEGRAM_ALLOWED_CHAT_IDS")
-ALLOWED_USER_IDS = os.environ.get("TELEGRAM_ALLOWED_USER_IDS")
-STATE_DIR = os.environ.get("TELEGRAM_STATE_DIR")
+# 所有設定皆為選填：未設定時伺服器仍可正常啟動，
+# 僅在實際呼叫需要權杖、預設 chat_id 或白名單的工具時回傳錯誤說明。
+# 優先順序一律為：CLI 參數 > 環境變數。
+_CLI_TOKEN: Optional[str] = None
+_CLI_DEFAULT_CHAT_ID: Optional[str] = None
+_CLI_ALLOWED_CHAT_IDS: Optional[str] = None
+_CLI_ALLOWED_USER_IDS: Optional[str] = None
+
+_BOT_TOKEN_ENV = "TELEGRAM_BOT_TOKEN"
+_DEFAULT_CHAT_ID_ENV = "TELEGRAM_DEFAULT_CHAT_ID"
+_ALLOWED_CHAT_IDS_ENV = "TELEGRAM_ALLOWED_CHAT_IDS"
+_ALLOWED_USER_IDS_ENV = "TELEGRAM_ALLOWED_USER_IDS"
+
+# Telegram Bot Token 格式：<數字>:<英數與底線、連字號>
+_BOT_TOKEN_RE = re.compile(r"^\d+:[A-Za-z0-9_-]+$")
+# 環境變數名稱格式；純字母、底線或數字（不可數字開頭）
+_ENV_VAR_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# 未展開的宿主佔位符，例如 ${env:WSV_...}
+_PLACEHOLDER_RE = re.compile(r"\$\{[^}]*\}")
+
+
+def configure(
+    token: Optional[str] = None,
+    chat_id: Optional[str] = None,
+    allowed_chat_ids: Optional[str] = None,
+    allowed_user_ids: Optional[str] = None,
+) -> None:
+    """套用 CLI 參數覆寫值；未提供者傳 None 表示回到環境變數來源。"""
+    global _CLI_TOKEN, _CLI_DEFAULT_CHAT_ID, _CLI_ALLOWED_CHAT_IDS, _CLI_ALLOWED_USER_IDS
+    _CLI_TOKEN = token
+    _CLI_DEFAULT_CHAT_ID = chat_id
+    _CLI_ALLOWED_CHAT_IDS = allowed_chat_ids
+    _CLI_ALLOWED_USER_IDS = allowed_user_ids
+
+
+def reset_config() -> None:
+    """清除所有 CLI 覆寫值（測試與重新初始化用）。"""
+    configure()
+
+
+def _has_placeholder(value: str) -> bool:
+    """是否含未展開的宿主佔位符（如 ${env:...}）。"""
+    return "${" in value or bool(_PLACEHOLDER_RE.search(value))
+
+
+def _redact_token(message: str, token: Optional[str]) -> str:
+    """從錯誤訊息中遮罩所有可能出現的 Token 字串（含 URL 編碼形式）。"""
+    if not token:
+        return message
+    redacted = message.replace(token, "***")
+    encoded = quote(token, safe="")
+    if encoded != token:
+        redacted = redacted.replace(encoded, "***")
+    return redacted
+
+
+def _placeholder_error(source: str, env_hint: str) -> str:
+    """產生未展開佔位符的錯誤訊息（不輸出實際佔位符內容）。"""
+    return (
+        f"Error: {source} contains an unexpanded placeholder (`${{...}}`). "
+        "Do not send an API request with it; pass a plain environment variable "
+        f"name instead, for example `--token {env_hint}`. / "
+        f"錯誤：{source} 為未展開的佔位符（`${{...}}`），未發出 API 請求；"
+        f"請改傳純環境變數名稱，例如 `--token {env_hint}`。"
+    )
+
+
+def _resolve_named_token(env_name: str, source: str) -> Tuple[Optional[str], Optional[str]]:
+    """從指定的環境變數讀取實際 Bot Token；失敗時回傳明確錯誤且不 fallback。"""
+    value = os.environ.get(env_name)
+    if value is None or not value.strip():
+        return None, (
+            f"Error: Environment variable {env_name} referenced by {source} is not set or empty. "
+            f"Do not fall back to {_BOT_TOKEN_ENV}; set {env_name} or pass the token directly. / "
+            f"錯誤：{source} 指定的環境變數 {env_name} 未設定或為空；"
+            f"不會改用 {_BOT_TOKEN_ENV}，請設定 {env_name} 或直接傳入 Token。"
+        )
+    value = value.strip()
+    if _has_placeholder(value):
+        return None, _placeholder_error(
+            f"environment variable {env_name}", env_name
+        )
+    if not _BOT_TOKEN_RE.match(value):
+        return None, (
+            f"Error: Environment variable {env_name} does not contain a valid Telegram Bot Token format. / "
+            f"錯誤：環境變數 {env_name} 的內容不符合 Telegram Bot Token 格式。"
+        )
+    return value, None
+
+
+def resolve_bot_token() -> Tuple[Optional[str], Optional[str]]:
+    """解析最終生效的 Bot Token；回傳 (token, error_message)。
+
+    優先順序：--token CLI 參數 > 環境變數 TELEGRAM_BOT_TOKEN。
+    --token 可為環境變數名稱（從 os.environ 取值，不 fallback）或明文 Token。
+    任何錯誤訊息皆不包含 Token 或佔位符實際內容。
+    """
+    if _CLI_TOKEN is not None:
+        raw = _CLI_TOKEN.strip()
+        if not raw:
+            return None, (
+                "Error: --token value is empty. / 錯誤：--token 的值不可為空"
+            )
+        if _has_placeholder(raw):
+            return None, _placeholder_error("--token value", "WSV_TELEGRAM_BOT_TOKEN")
+        if _BOT_TOKEN_RE.match(raw):
+            return raw, None
+        if _ENV_VAR_NAME_RE.match(raw):
+            return _resolve_named_token(raw, "CLI --token")
+        return None, (
+            "Error: --token value is neither a valid Telegram Bot Token "
+            "(`<digits>:<alphanumeric...>`) nor a valid environment variable name. / "
+            "錯誤：--token 的值既不符合 Telegram Bot Token 格式，也不是有效的環境變數名稱。"
+        )
+
+    raw = os.environ.get(_BOT_TOKEN_ENV)
+    if raw is None or not raw.strip():
+        return None, MISSING_BOT_TOKEN
+    raw = raw.strip()
+    if _has_placeholder(raw):
+        return None, _placeholder_error(
+            _BOT_TOKEN_ENV, "WSV_TELEGRAM_BOT_TOKEN"
+        )
+    if not _BOT_TOKEN_RE.match(raw):
+        return None, (
+            f"Error: {_BOT_TOKEN_ENV} does not match Telegram Bot Token format "
+            "(`<digits>:<alphanumeric...>`). / "
+            f"錯誤：{_BOT_TOKEN_ENV} 不符合 Telegram Bot Token 格式。"
+        )
+    return raw, None
+
+
+def get_default_chat_id() -> Optional[str]:
+    """取得預設 chat_id（CLI --chat-id 優先於 TELEGRAM_DEFAULT_CHAT_ID）。
+
+    兩端空白會去除；空白字串視為未設定（CLI 若明確傳入空白，視為空值而非回退環境變數）。
+    """
+    raw = (
+        _CLI_DEFAULT_CHAT_ID
+        if _CLI_DEFAULT_CHAT_ID is not None
+        else os.environ.get(_DEFAULT_CHAT_ID_ENV)
+    )
+    if raw is None:
+        return None
+    raw = raw.strip()
+    return raw or None
+
+
+def get_allowed_chat_ids() -> Optional[str]:
+    """取得聊天室白名單（CLI --allowed-chat-ids 優先於環境變數）。"""
+    if _CLI_ALLOWED_CHAT_IDS is not None:
+        return _CLI_ALLOWED_CHAT_IDS
+    return os.environ.get(_ALLOWED_CHAT_IDS_ENV)
+
+
+def get_allowed_user_ids() -> Optional[str]:
+    """取得使用者白名單（CLI --allowed-user-ids 優先於環境變數）。"""
+    if _CLI_ALLOWED_USER_IDS is not None:
+        return _CLI_ALLOWED_USER_IDS
+    return os.environ.get(_ALLOWED_USER_IDS_ENV)
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp"}
 VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov", ".webm"}
@@ -187,10 +342,11 @@ async def _execute_post(
     endpoint: str, payload: dict, files: Optional[dict] = None
 ) -> str:
     """發送請求至 Telegram API 並回傳標準結果。"""
-    if not BOT_TOKEN:
-        return "Error: TELEGRAM_BOT_TOKEN environment variable is not set. / 錯誤：未設定 TELEGRAM_BOT_TOKEN 環境變數"
+    token, token_err = resolve_bot_token()
+    if not token:
+        return token_err or MISSING_BOT_TOKEN
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/{endpoint}"
+    url = f"https://api.telegram.org/bot{token}/{endpoint}"
     async with httpx.AsyncClient(timeout=60.0) as client:
         try:
             if files:
@@ -210,9 +366,10 @@ async def _execute_post(
                         else f"Success ({endpoint})"
                     )
                 return f"Success ({endpoint})"
-            return f"Telegram API Error ({endpoint}): {result.get('description', resp.text)}"
+            error_text = result.get("description", resp.text)
+            return f"Telegram API Error ({endpoint}): {_redact_token(str(error_text), token)}"
         except Exception as e:
-            return f"Connection Error ({endpoint}): {str(e)}"
+            return f"Connection Error ({endpoint}): {_redact_token(str(e), token)}"
 
 
 # =====================================================================
@@ -236,7 +393,12 @@ def _parse_id_list(raw: Optional[str]) -> List[str]:
 
 def _state_file() -> Path:
     """取得 offset 持久化檔案路徑；預設寫在使用者暫存目錄。"""
-    base = Path(STATE_DIR) if STATE_DIR else Path(tempfile.gettempdir()) / "mcp-telegram-agent"
+    state_dir = os.environ.get("TELEGRAM_STATE_DIR")
+    base = (
+        Path(state_dir)
+        if state_dir
+        else Path(tempfile.gettempdir()) / "mcp-telegram-agent"
+    )
     base.mkdir(parents=True, exist_ok=True)
     return base / "updates_state.json"
 
@@ -371,10 +533,11 @@ async def _get_updates_once(
 
     長輪詢 timeout 上限 50 秒（Telegram API 限制）。
     """
-    if not BOT_TOKEN:
-        return None, MISSING_BOT_TOKEN
+    token, token_err = resolve_bot_token()
+    if not token:
+        return None, token_err or MISSING_BOT_TOKEN
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/getUpdates"
+    url = f"https://api.telegram.org/bot{token}/getUpdates"
     payload = {
         "offset": offset if offset > 0 else None,
         "timeout": min(timeout_s, 50),
@@ -387,21 +550,24 @@ async def _get_updates_once(
             resp = await client.post(url, json=payload)
             result = resp.json()
     except Exception as e:
-        return None, f"Connection Error (getUpdates): {str(e)}"
+        return None, f"Connection Error (getUpdates): {_redact_token(str(e), token)}"
 
     if resp.status_code == 200 and result.get("ok"):
         return result.get("result") or [], None
 
     desc = result.get("description", resp.text) if isinstance(result, dict) else resp.text
     # 同一 token 只能有一個輪詢者，409 衝突為常見不可重試錯誤
-    return None, f"Telegram API Error (getUpdates): {desc}"
+    return None, f"Telegram API Error (getUpdates): {_redact_token(str(desc), token)}"
 
 
 def _validate_receive_env() -> Optional[str]:
     """接收工具的前置檢查：回傳錯誤訊息或 None（通過）。"""
-    if not BOT_TOKEN:
-        return MISSING_BOT_TOKEN
-    if not _parse_id_list(ALLOWED_CHAT_IDS) and not _parse_id_list(ALLOWED_USER_IDS):
+    _token, token_err = resolve_bot_token()
+    if token_err:
+        return token_err
+    if not _parse_id_list(get_allowed_chat_ids()) and not _parse_id_list(
+        get_allowed_user_ids()
+    ):
         return MISSING_ALLOWED_CHAT_IDS
     return None
 
@@ -437,10 +603,10 @@ async def get_updates(
     if env_err:
         return env_err
 
-    allowed_chat_ids = _parse_id_list(ALLOWED_CHAT_IDS)
-    allowed_user_ids = _parse_id_list(ALLOWED_USER_IDS)
+    allowed_chat_ids = _parse_id_list(get_allowed_chat_ids())
+    allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
-    chat_hint = chat_id or DEFAULT_CHAT_ID
+    chat_hint = chat_id or get_default_chat_id()
 
     offset = _load_offset()
     raw_updates, err = await _get_updates_once(
@@ -525,10 +691,10 @@ async def wait_for_reply(
     if env_err:
         return env_err
 
-    allowed_chat_ids = _parse_id_list(ALLOWED_CHAT_IDS)
-    allowed_user_ids = _parse_id_list(ALLOWED_USER_IDS)
+    allowed_chat_ids = _parse_id_list(get_allowed_chat_ids())
+    allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
-    chat_hint = chat_id or DEFAULT_CHAT_ID
+    chat_hint = chat_id or get_default_chat_id()
     deadline = asyncio.get_event_loop().time() + max(1, timeout)
 
     offset = _load_offset()
@@ -633,8 +799,9 @@ async def answer_callback_query(
     應立刻呼叫本工具；輪詢架構下若間隔過長會收到 query is too old，
     建議搭配 wait_for_reply 的長輪詢，或背景常駐輪詢並立即應答。
     """
-    if not BOT_TOKEN:
-        return MISSING_BOT_TOKEN
+    _token, token_err = resolve_bot_token()
+    if token_err:
+        return token_err
     if not callback_query_id or not str(callback_query_id).strip():
         return (
             "Error: callback_query_id is required. / "
@@ -702,7 +869,7 @@ async def send_text_message(
     remove_keyboard=True 會移除使用者端殘留的底部鍵盤；因 Telegram 一則訊息
     僅能帶一種 reply_markup，同時提供 inline_buttons 時以 inline_buttons 為優先。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -739,7 +906,7 @@ async def send_chat_action(
 
     向使用者廣播機器人當前的操作狀態，如打字中、上傳檔案中等。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -766,7 +933,7 @@ async def send_local_document(
     傳送本機任何檔案給使用者，涵蓋程式碼、日誌、PDF 與壓縮檔等。
     單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -804,7 +971,7 @@ async def send_local_photo(
     發送本機圖片檔案，以照片預覽格式呈現。單檔上限 10 MB；
     空檔案或超限會直接回傳錯誤而不上傳。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -844,7 +1011,7 @@ async def send_local_video(
     發送本機影片檔案，以內嵌播放器形式呈現，支援串流播放。
     單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -892,7 +1059,7 @@ async def send_local_audio_or_voice(
     mode=voice 以原生語音訊息呈現（建議使用 OGG/Opus 編碼）。
     單檔上限 50 MB；空檔案或超限會直接回傳錯誤而不上傳。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -945,7 +1112,7 @@ async def send_media_album(
     單檔照片上限 10 MB、影片上限 50 MB，整組總和上限 50 MB；
     任一檔案不存在、為空或超限都會直接回傳錯誤而不上傳。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1027,7 +1194,7 @@ async def send_poll(
 
     發送投票或測驗卡片，供使用者點選。type=quiz 時可指定正確選項與解析說明。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1060,7 +1227,7 @@ async def send_location(latitude: float, longitude: float, chat_id: Optional[str
 
     發送地理位置卡片，可直接開啟地圖導航。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1074,7 +1241,7 @@ async def send_contact(phone_number: str, first_name: str, last_name: str = "", 
 
     發送名片聯絡人，可儲存至通訊錄。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1095,7 +1262,7 @@ async def send_dice(
 
     發送擲骰子等動態隨機結果的動畫元件。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1124,7 +1291,7 @@ async def edit_message_text(
     Telegram 的 editMessageText 無法設定或移除底部回覆鍵盤，
     因此本工具僅提供 inline_buttons 一種按鈕形式。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1147,7 +1314,7 @@ async def delete_message(message_id: int, chat_id: Optional[str] = None) -> str:
 
     刪除指定 ID 的訊息（僅能刪除機器人自己發送的訊息）。
     """
-    target = chat_id or DEFAULT_CHAT_ID
+    target = chat_id or get_default_chat_id()
     if not target:
         return MISSING_CHAT_ID
 
@@ -1155,7 +1322,98 @@ async def delete_message(message_id: int, chat_id: Optional[str] = None) -> str:
     return await _execute_post("deleteMessage", payload)
 
 
-def main() -> None:
+def _build_arg_parser() -> argparse.ArgumentParser:
+    """建立 CLI 參數解析器（全部選填，預設 None 以向下相容環境變數模式）。"""
+    parser = argparse.ArgumentParser(
+        prog="mcp-telegram-agent",
+        description=(
+            "Telegram Bot MCP server. CLI options take precedence over "
+            "environment variables."
+        ),
+    )
+    parser.add_argument(
+        "--token",
+        default=None,
+        metavar="TOKEN_OR_ENV_NAME",
+        help=(
+            "Telegram Bot Token, or the name of an environment variable that "
+            "holds it (recommended in MCP configs to avoid plaintext tokens). "
+            "Overrides TELEGRAM_BOT_TOKEN."
+        ),
+    )
+    parser.add_argument(
+        "--chat-id",
+        default=None,
+        metavar="CHAT_ID",
+        help=(
+            "Default target chat ID used when a tool omits chat_id. "
+            "Overrides TELEGRAM_DEFAULT_CHAT_ID."
+        ),
+    )
+    parser.add_argument(
+        "--allowed-chat-ids",
+        default=None,
+        metavar="IDS",
+        help=(
+            "Comma-separated chat allowlist for receive tools. "
+            "Overrides TELEGRAM_ALLOWED_CHAT_IDS."
+        ),
+    )
+    parser.add_argument(
+        "--allowed-user-ids",
+        default=None,
+        metavar="IDS",
+        help=(
+            "Comma-separated user allowlist for receive tools. "
+            "Overrides TELEGRAM_ALLOWED_USER_IDS."
+        ),
+    )
+    return parser
+
+
+_VALUE_OPTIONS = (
+    "--token",
+    "--chat-id",
+    "--allowed-chat-ids",
+    "--allowed-user-ids",
+)
+
+
+def _normalize_cli_argv(argv: List[str]) -> List[str]:
+    """把 `--opt value` 正規化為 `--opt=value`。
+
+    避免 argparse 把以負號開頭的值（例如負數群組 ID 清單
+    `-1001234567890,123456789`）誤判為未知旗標。
+    """
+    normalized: List[str] = []
+    i = 0
+    while i < len(argv):
+        token = argv[i]
+        if token in _VALUE_OPTIONS and i + 1 < len(argv):
+            normalized.append(f"{token}={argv[i + 1]}")
+            i += 2
+            continue
+        normalized.append(token)
+        i += 1
+    return normalized
+
+
+def _parse_cli_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    """解析命令列參數（--help 由 argparse 輸出後正常結束）。"""
+    parser = _build_arg_parser()
+    raw_argv = list(argv) if argv is not None else list(sys.argv[1:])
+    return parser.parse_args(_normalize_cli_argv(raw_argv))
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    """套用 CLI 參數後啟動 MCP 伺服器（絕不向 stdout 輸出額外文字）。"""
+    args = _parse_cli_args(argv)
+    configure(
+        token=args.token,
+        chat_id=args.chat_id,
+        allowed_chat_ids=args.allowed_chat_ids,
+        allowed_user_ids=args.allowed_user_ids,
+    )
     mcp.run()
 
 

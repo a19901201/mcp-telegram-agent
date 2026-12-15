@@ -80,7 +80,7 @@
   "mcpServers": {
     "Telegram": {
       "command": "uvx",
-      "args": ["mcp-telegram-agent"],
+      "args": ["mcp-telegram-agent@latest"],
       "env": {
         "TELEGRAM_BOT_TOKEN": "你的_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "你的_CHAT_ID",
@@ -92,6 +92,8 @@
 }
 ```
 
+> ℹ️ **啟動參數請固定使用 `@latest`。** 直接寫 `uvx mcp-telegram-agent` 時，uv 會重用既有快取的建置，伺服器可能永遠停留在舊版；改用 `mcp-telegram-agent@latest` 會在每次啟動時重新向 PyPI 解析最新版本（首次冷啟動會多花幾秒）。
+
 > 💡 **四個環境變數皆為選填。** 缺少任一變數時伺服器仍會正常啟動，只在實際呼叫相關工具時，回傳清楚的錯誤說明。各變數作用：
 
 * `TELEGRAM_BOT_TOKEN` — 你的 Bot Token，所有發送類工具的必要憑證。
@@ -100,6 +102,40 @@
 * `TELEGRAM_STATE_DIR`（未列入範例的進階選項）— `getUpdates` offset 持久化檔案的存放目錄，未設定時預設寫入系統暫存目錄下的 `mcp-telegram-agent` 子目錄。
 
 > 💡 想先進行不帶憑證的試運行，可整段省略 `env` 區塊，之後依工具回傳的錯誤提示逐項補齊即可。
+
+#### 🖥️ 命令列參數（選用）
+
+所有 CLI 參數皆為選填，且優先於對應的環境變數；全部省略時，行為與僅靠環境變數啟動完全相同。
+
+* `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token，或存放 Token 的**環境變數名稱**，兩種寫法皆支援：
+  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作為明文 Token 使用（優先於 `TELEGRAM_BOT_TOKEN`）。
+  * `--token WSV_TELEGRAM_BOT_TOKEN` — 從該環境變數讀取實際 Token（優先於 `TELEGRAM_BOT_TOKEN`）。**MCP 設定檔建議使用這個寫法**：明文 Token 不會出現在設定檔與行程命令列中。若指定的變數未設定或為空，伺服器會明確回報該變數，且**不會**退回讀取 `TELEGRAM_BOT_TOKEN`。
+  * 值含未展開的宿主佔位符（如 `${env:FOO}`）會立即攔截並回報引導錯誤，不發出任何 API 請求；請改傳純環境變數名稱（`--token WSV_...`）。
+  * 既不是 Token 也不是環境變數名稱格式的值會被拒絕且不發出 API 請求；所有錯誤訊息都不會輸出 Token 內容。
+* `--chat-id <CHAT_ID>` — 預設目標聊天室 ID，工具未提供 `chat_id` 時使用；優先於 `TELEGRAM_DEFAULT_CHAT_ID`。
+* `--allowed-chat-ids <IDS>` — 互動接收工具的聊天室白名單（逗號分隔）；優先於 `TELEGRAM_ALLOWED_CHAT_IDS`。
+* `--allowed-user-ids <IDS>` — 互動接收工具的使用者白名單（逗號分隔）；優先於 `TELEGRAM_ALLOWED_USER_IDS`。
+
+使用 CLI 參數的 MCP 設定範例（建議的 `--token` 寫法傳環境變數名稱而非 Token 本身）：
+
+```json
+{
+  "mcpServers": {
+    "Telegram": {
+      "command": "uvx",
+      "args": [
+        "mcp-telegram-agent@latest",
+        "--token", "WSV_TELEGRAM_BOT_TOKEN",
+        "--chat-id", "123456789",
+        "--allowed-chat-ids", "123456789,-1001234567890",
+        "--allowed-user-ids", "123456789"
+      ]
+    }
+  }
+}
+```
+
+> ℹ️ 可執行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有選項。正常啟動與工具執行期間不會向 `stdout` 印出任何文字，確保 MCP stdio JSON-RPC 串流不受污染。
 
 ### 6️⃣ 互動接收（白名單）行為
 
