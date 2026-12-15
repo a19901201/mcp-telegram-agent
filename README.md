@@ -87,8 +87,8 @@ This single block enables both **sending** and **interactive receive** — just 
       "env": {
         "TELEGRAM_BOT_TOKEN": "YOUR_TELEGRAM_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "YOUR_CHAT_ID",
-        "TELEGRAM_ALLOWED_CHAT_IDS": "123456789,-1001234567890",
-        "TELEGRAM_ALLOWED_USER_IDS": "123456789"
+        "TELEGRAM_ALLOWED_CHAT_IDS": "YOUR_CHAT_ID,YOUR_SECOND_CHAT_ID",
+        "TELEGRAM_ALLOWED_USER_IDS": "YOUR_USER_ID"
       }
     }
   }
@@ -108,18 +108,19 @@ This single block enables both **sending** and **interactive receive** — just 
 
 #### 🖥️ Command-Line Options (Optional)
 
-Every CLI option is optional and takes precedence over the matching environment variable. Omitting all options keeps the environment-variable-only startup behavior unchanged.
+Every CLI option is optional and takes precedence over the matching environment variable. Omitting all options keeps the environment-variable-only startup behavior unchanged. If you prefer not to put the plaintext token in this file, use the forms below.
 
-* `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token or the **name of an environment variable** that holds it. Both forms are accepted:
-  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — used directly as a plaintext token (overrides `TELEGRAM_BOT_TOKEN`).
-  * `--token WSV_TELEGRAM_BOT_TOKEN` — resolved from that environment variable (overrides `TELEGRAM_BOT_TOKEN`). **Recommended for MCP configs:** the plaintext token never appears in the settings file or the process command line. If the named variable is unset or empty, the server reports that variable and does **not** fall back to `TELEGRAM_BOT_TOKEN`.
-  * Unexpanded host placeholders such as `${env:FOO}` are rejected immediately with a guidance error, without sending any API request; pass the plain variable name instead (`--token WSV_...`).
-  * An invalid value (neither token nor variable-name format) is rejected without sending any API request, and error messages never echo token contents.
+* `--token <TOKEN_OR_ENV_NAME>` — accepts a plaintext Bot Token, a plain environment variable name, or a single `${env:VARIABLE_NAME}` placeholder (overrides `TELEGRAM_BOT_TOKEN`):
+  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — plaintext token; avoid this in shared settings files.
+  * `--token MY_TELEGRAM_BOT_TOKEN` — reads the token from that environment variable; useful when the host passes environment variables to the MCP process.
+  * `--token ${env:MY_TELEGRAM_BOT_TOKEN}` — resolves the same way; if the host does not expand `${env:...}`, the server resolves it itself.
+  * `TELEGRAM_BOT_TOKEN` in the `env` block also accepts a single `${env:VARIABLE_NAME}` value. On Windows, if the variable is missing from the process environment, the server falls back to the user environment registry (`HKCU\Environment`).
+  * If the named variable is unset or empty, the server reports that variable and does **not** fall back to another variable or send an API request. Other `${...}` forms (e.g. `${FOO}` or embedded placeholders) and invalid values are rejected without sending an API request; error messages never echo token contents.
 * `--chat-id <CHAT_ID>` — default target chat ID used when a tool omits `chat_id`; overrides `TELEGRAM_DEFAULT_CHAT_ID`.
 * `--allowed-chat-ids <IDS>` — comma-separated chat allowlist for receive tools; overrides `TELEGRAM_ALLOWED_CHAT_IDS`.
 * `--allowed-user-ids <IDS>` — comma-separated user allowlist for receive tools; overrides `TELEGRAM_ALLOWED_USER_IDS`.
 
-Example MCP config using CLI arguments (recommended `--token` form passes the environment variable name, not the token itself):
+To keep the token out of the settings file, put the `${env:...}` placeholder in the `env` block and keep only non-secret options in `args` (recommended for hosts such as VS Code extensions that filter environment variables passed to child processes):
 
 ```json
 {
@@ -128,17 +129,19 @@ Example MCP config using CLI arguments (recommended `--token` form passes the en
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--token", "WSV_TELEGRAM_BOT_TOKEN",
-        "--chat-id", "123456789",
-        "--allowed-chat-ids", "123456789,-1001234567890",
-        "--allowed-user-ids", "123456789"
-      ]
+        "--chat-id", "YOUR_CHAT_ID",
+        "--allowed-chat-ids", "YOUR_CHAT_ID,YOUR_SECOND_CHAT_ID",
+        "--allowed-user-ids", "YOUR_USER_ID"
+      ],
+      "env": {
+        "TELEGRAM_BOT_TOKEN": "${env:MY_TELEGRAM_BOT_TOKEN}"
+      }
     }
   }
 }
 ```
 
-> ℹ️ Run `mcp-telegram-agent --help` (or `tg-agent --help`) to see all options. The CLI never prints anything to `stdout` during normal startup or tool execution, so the MCP stdio JSON-RPC stream stays clean.
+> ℹ️ Replace `MY_TELEGRAM_BOT_TOKEN` with the name of the environment variable that holds your token. If your host expands `${env:...}` itself, the server receives the expanded token; if not, the server reads that variable directly. Run `mcp-telegram-agent --help` (or `tg-agent --help`) to see all options. The CLI never prints anything to `stdout` during normal startup or tool execution, so the MCP stdio JSON-RPC stream stays clean.
 
 ### 6️⃣ Interactive Receive (Allowlist) Behavior
 

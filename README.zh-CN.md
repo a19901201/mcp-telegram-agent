@@ -84,8 +84,8 @@
       "env": {
         "TELEGRAM_BOT_TOKEN": "你的_BOT_TOKEN",
         "TELEGRAM_DEFAULT_CHAT_ID": "你的_CHAT_ID",
-        "TELEGRAM_ALLOWED_CHAT_IDS": "123456789,-1001234567890",
-        "TELEGRAM_ALLOWED_USER_IDS": "123456789"
+        "TELEGRAM_ALLOWED_CHAT_IDS": "你的_CHAT_ID,你的第二个_CHAT_ID",
+        "TELEGRAM_ALLOWED_USER_IDS": "你的_USER_ID"
       }
     }
   }
@@ -105,18 +105,19 @@
 
 #### 🖥️ 命令行参数（可选）
 
-所有 CLI 参数均为选填，且优先于对应的环境变量；全部省略时，行为与仅靠环境变量启动完全相同。
+所有 CLI 参数均为选填，且优先于对应的环境变量；全部省略时，行为与仅靠环境变量启动完全相同。若不想在配置文件中放明文 Token，可使用以下写法。
 
-* `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token，或存放 Token 的**环境变量名称**，两种写法皆支持：
-  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作为明文 Token 使用（优先于 `TELEGRAM_BOT_TOKEN`）。
-  * `--token WSV_TELEGRAM_BOT_TOKEN` — 从该环境变量读取实际 Token（优先于 `TELEGRAM_BOT_TOKEN`）。**MCP 配置文件建议使用这种写法**：明文 Token 不会出现在配置文件与进程命令行中。若指定的变量未设置或为空，服务器会明确回报该变量，且**不会**回退读取 `TELEGRAM_BOT_TOKEN`。
-  * 值含未展开的宿主占位符（如 `${env:FOO}`）会立即拦截并返回引导错误，不发出任何 API 请求；请改传纯环境变量名称（`--token WSV_...`）。
-  * 既不是 Token 也不是环境变量名称格式的值会被拒绝且不发出 API 请求；所有错误信息都不会输出 Token 内容。
+* `--token <TOKEN_OR_ENV_NAME>` — 可传明文 Token、纯环境变量名称，或单一 `${env:变量名称}` 占位符（优先于 `TELEGRAM_BOT_TOKEN`）：
+  * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作为明文 Token；不建议写在共用配置文件中。
+  * `--token MY_TELEGRAM_BOT_TOKEN` — 从该环境变量读取 Token，适合宿主会把环境变量传入 MCP 子进程的情况。
+  * `--token ${env:MY_TELEGRAM_BOT_TOKEN}` — 同样从该环境变量解析；若宿主未展开 `${env:...}`，服务器会自行解析。
+  * `env` 区块中的 `TELEGRAM_BOT_TOKEN` 也可填单一 `${env:变量名称}`。Windows 上若进程环境读不到该变量，会回退读取用户环境变量注册表 `HKCU\Environment`。
+  * 具名变量未设置或为空时，服务器会明确回报该变量，**不会**回退到其他变量，也不发出 API 请求；其他 `${...}` 形式（如 `${FOO}` 或夹杂其他文字的占位符）与无效值同样会被拒绝且不发请求，错误信息不会输出 Token 内容。
 * `--chat-id <CHAT_ID>` — 默认目标聊天室 ID，工具未提供 `chat_id` 时使用；优先于 `TELEGRAM_DEFAULT_CHAT_ID`。
 * `--allowed-chat-ids <IDS>` — 互动接收工具的聊天室白名单（逗号分隔）；优先于 `TELEGRAM_ALLOWED_CHAT_IDS`。
 * `--allowed-user-ids <IDS>` — 互动接收工具的用户白名单（逗号分隔）；优先于 `TELEGRAM_ALLOWED_USER_IDS`。
 
-使用 CLI 参数的 MCP 配置示例（建议的 `--token` 写法传环境变量名称而非 Token 本身）：
+若想让 Token 不出现在配置文件中，可把 `${env:...}` 占位符放在 `env` 区块，`args` 只放非机密参数（推荐给会过滤子进程环境变量的宿主，例如 VS Code 类扩展）：
 
 ```json
 {
@@ -125,17 +126,19 @@
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--token", "WSV_TELEGRAM_BOT_TOKEN",
-        "--chat-id", "123456789",
-        "--allowed-chat-ids", "123456789,-1001234567890",
-        "--allowed-user-ids", "123456789"
-      ]
+        "--chat-id", "你的_CHAT_ID",
+        "--allowed-chat-ids", "你的_CHAT_ID,你的第二个_CHAT_ID",
+        "--allowed-user-ids", "你的_USER_ID"
+      ],
+      "env": {
+        "TELEGRAM_BOT_TOKEN": "${env:MY_TELEGRAM_BOT_TOKEN}"
+      }
     }
   }
 }
 ```
 
-> ℹ️ 可执行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有选项。正常启动与工具执行期间不会向 `stdout` 打印任何文字，确保 MCP stdio JSON-RPC 流不受污染。
+> ℹ️ 请把 `MY_TELEGRAM_BOT_TOKEN` 换成你环境中实际存放 Token 的变量名称。若宿主会自行展开 `${env:...}`，服务器会收到展开后的 Token；若不会，服务器会自行读取该变量。可执行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有选项。正常启动与工具执行期间不会向 `stdout` 打印任何文字，确保 MCP stdio JSON-RPC 流不受污染。
 
 ### 6️⃣ 互动接收（白名单）行为
 
