@@ -109,14 +109,14 @@
 
 * `--token <TOKEN_OR_ENV_NAME>` — Telegram Bot Token，或存放 Token 的**環境變數名稱**，兩種寫法皆支援：
   * `--token 123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx` — 直接作為明文 Token 使用（優先於 `TELEGRAM_BOT_TOKEN`）。
-  * `--token WSV_TELEGRAM_BOT_TOKEN` — 從該環境變數讀取實際 Token（優先於 `TELEGRAM_BOT_TOKEN`）。**MCP 設定檔建議使用這個寫法**：明文 Token 不會出現在設定檔與行程命令列中。若指定的變數未設定或為空，伺服器會明確回報該變數，且**不會**退回讀取 `TELEGRAM_BOT_TOKEN`。
-  * 值含未展開的宿主佔位符（如 `${env:FOO}`）會立即攔截並回報引導錯誤，不發出任何 API 請求；請改傳純環境變數名稱（`--token WSV_...`）。
+  * `--token MY_TELEGRAM_BOT_TOKEN` — 從該環境變數讀取實際 Token（優先於 `TELEGRAM_BOT_TOKEN`）。請把 `MY_TELEGRAM_BOT_TOKEN` 換成你環境中實際存放 Token 的環境變數名稱，名稱可自訂。**MCP 設定檔建議使用這個寫法**：先在自己的作業系統或 shell 環境設定該變數，明文 Token 就不會出現在設定檔與行程命令列中。若指定的變數未設定或為空，伺服器會明確回報該變數，且**不會**退回讀取 `TELEGRAM_BOT_TOKEN`。
+  * 值含未展開的宿主佔位符（如 `${env:FOO}`）會立即攔截並回報引導錯誤，不發出任何 API 請求；請改傳純環境變數名稱（例如 `--token MY_TELEGRAM_BOT_TOKEN`）。
   * 既不是 Token 也不是環境變數名稱格式的值會被拒絕且不發出 API 請求；所有錯誤訊息都不會輸出 Token 內容。
 * `--chat-id <CHAT_ID>` — 預設目標聊天室 ID，工具未提供 `chat_id` 時使用；優先於 `TELEGRAM_DEFAULT_CHAT_ID`。
 * `--allowed-chat-ids <IDS>` — 互動接收工具的聊天室白名單（逗號分隔）；優先於 `TELEGRAM_ALLOWED_CHAT_IDS`。
 * `--allowed-user-ids <IDS>` — 互動接收工具的使用者白名單（逗號分隔）；優先於 `TELEGRAM_ALLOWED_USER_IDS`。
 
-使用 CLI 參數的 MCP 設定範例（建議的 `--token` 寫法傳環境變數名稱而非 Token 本身）：
+使用 CLI 參數的 MCP 設定範例（請先在環境設定 `MY_TELEGRAM_BOT_TOKEN`，變數名稱可自訂）：
 
 ```json
 {
@@ -125,7 +125,7 @@
       "command": "uvx",
       "args": [
         "mcp-telegram-agent@latest",
-        "--token", "WSV_TELEGRAM_BOT_TOKEN",
+        "--token", "MY_TELEGRAM_BOT_TOKEN",
         "--chat-id", "123456789",
         "--allowed-chat-ids", "123456789,-1001234567890",
         "--allowed-user-ids", "123456789"
