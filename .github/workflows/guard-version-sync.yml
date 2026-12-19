@@ -1,0 +1,60 @@
+name: Guard metadata version sync
+
+# 版本欄位分散在多個檔案，PR 進 main / release 時檢查一致性：
+#   pyproject.toml == uv.lock == server.json（version 與 packages[].version）== lhm.plugin.json
+# 任一不一致即失敗，避免 bump 版本時漏改 metadata 檔案。
+
+on:
+  pull_request:
+    branches: [main, release]
+
+permissions:
+  contents: read
+
+jobs:
+  version-sync:
+    name: metadata-version-sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check all version fields match pyproject.toml
+        run: |
+          python3 - <<'PY'
+          import json
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          errors = []
+          py = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          name = py["project"]["name"]
+          version = py["project"]["version"]
+
+          lock = tomllib.loads(Path("uv.lock").read_text(encoding="utf-8"))
+          lv = next(
+              (p.get("version") for p in lock.get("package", []) if p.get("name") == name),
+              None,
+          )
+          if lv != version:
+              errors.append(f"uv.lock: {lv} != pyproject.toml: {version}（bump 版本後請執行 uv lock 同步）")
+
+          server = json.loads(Path("server.json").read_text(encoding="utf-8"))
+          if server.get("version") != version:
+              errors.append(f"server.json version: {server.get('version')} != pyproject.toml: {version}")
+          for i, pkg in enumerate(server.get("packages", [])):
+              if pkg.get("version") != version:
+                  errors.append(
+                      f"server.json packages[{i}].version: {pkg.get('version')} != pyproject.toml: {version}"
+                  )
+
+          plugin = json.loads(Path("lhm.plugin.json").read_text(encoding="utf-8"))
+          if plugin.get("version") != version:
+              errors.append(f"lhm.plugin.json version: {plugin.get('version')} != pyproject.toml: {version}")
+
+          if errors:
+              for e in errors:
+                  print(f"::error::{e}")
+              sys.exit(1)
+          print(f"版本同步守門通過：{name} {version}")
+          PY
