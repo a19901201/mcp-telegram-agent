@@ -154,6 +154,32 @@
 
 ---
 
+## 🏪 Cline Marketplace
+
+本專案已提交上架 [Cline Marketplace](https://github.com/cline/marketplace)（entry：`registry/mcps/mcp-telegram-agent`，PR [#768](https://github.com/cline/marketplace/pull/768)）。合併後即可直接安裝：
+
+* **Cline 介面** — 開啟 MCP Marketplace，搜尋 **Telegram Agent** 後安裝。
+* **命令列** — 執行：
+
+```bash
+cline mcp install mcp-telegram-agent -- uvx mcp-telegram-agent@latest
+```
+
+安裝完成後填入 `TELEGRAM_BOT_TOKEN`；若需要使用互動接收，再補上 `TELEGRAM_DEFAULT_CHAT_ID` 與白名單（見第 5️⃣ 步）。
+
+---
+
+## 🔐 安全性說明
+
+* **只需 Bot Token，無須登入帳號。** 伺服器只呼叫 Telegram Bot API，不會要求手機號碼、登入驗證碼、兩步驟密碼或個人帳號 session 檔，因此無法藉此接管你的個人 Telegram 帳號。Bot Token 等同機器人密碼，取得者即可控制機器人；一旦外洩請透過 @BotFather 執行 `/revoke` 撤銷。
+* **避免在共用設定檔放明文 Token。** 建議在 `env` 使用 `${env:MY_TELEGRAM_BOT_TOKEN}` 佔位符（見第 5️⃣ 步），讓真實 Token 留在作業系統環境變數而非 `cline_mcp_settings.json`。
+* **接收功能受白名單管制。** `get_updates` / `wait_for_reply` 只回傳 `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` 名單內的訊息；未設定白名單時接收功能關閉，僅回傳設定提示。
+* **本機執行、不經第三方中繼。** `uvx` 在你自己的機器上啟動伺服器，檔案由本機直接上傳至 Telegram，不經過第三方伺服器。
+* **最小權限暴露。** 機器人只能對已加入的群組／頻道（或按過 Start 的使用者）發送訊息，請只加入必要的聊天室。
+* **傳送前先確認。** 透過代理送出的內容都會離開本機，敏感文件請讓 AI 先確認檔案路徑與內容。
+
+---
+
 ## 🧰 提供之工具列表
 
 | 工具 | 說明 |

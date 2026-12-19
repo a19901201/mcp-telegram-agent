@@ -157,6 +157,32 @@ The recommended configuration already fills in both allowlists, so `get_updates`
 
 ---
 
+## 🏪 Cline Marketplace
+
+This server has been submitted to the [Cline Marketplace](https://github.com/cline/marketplace) — entry `registry/mcps/mcp-telegram-agent`, PR [#768](https://github.com/cline/marketplace/pull/768). Once merged you can install it directly:
+
+* **Cline UI** — open the MCP Marketplace, search for **Telegram Agent**, then install.
+* **CLI** — run:
+
+```bash
+cline mcp install mcp-telegram-agent -- uvx mcp-telegram-agent@latest
+```
+
+After installing, fill in `TELEGRAM_BOT_TOKEN` — plus `TELEGRAM_DEFAULT_CHAT_ID` and the allowlists if you want interactive receive (see step 5️⃣).
+
+---
+
+## 🔐 Security Notes
+
+* **Bot Token only — no account login.** The server only calls the Telegram Bot API. It never asks for your phone number, login code, 2FA password, or a personal-account session file, so your personal Telegram account cannot be taken over through it. Treat the Bot Token as the bot's password: anyone holding it controls the bot, and a leaked token should be revoked with @BotFather (`/revoke`).
+* **Keep the token out of shared settings.** Prefer the `${env:MY_TELEGRAM_BOT_TOKEN}` placeholder in `env` (see step 5️⃣) so the real token stays in your OS environment rather than in `cline_mcp_settings.json`.
+* **Receive is allowlist-gated.** `get_updates` / `wait_for_reply` only return messages from chats/users listed in `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS`. Without an allowlist, receive stays disabled and returns a setup hint.
+* **Local execution, no relay.** `uvx` runs the server on your own machine; files are uploaded straight from your disk to Telegram and never pass through a third-party server.
+* **Least exposure.** A bot can only post to chats it has joined (or to users who pressed Start), so keep its group/channel membership minimal.
+* **Review before sending.** Anything sent through the agent leaves your machine — have the AI confirm file paths and contents before sending sensitive documents.
+
+---
+
 ## 🧰 Available Tools
 
 | Tool | Description |
