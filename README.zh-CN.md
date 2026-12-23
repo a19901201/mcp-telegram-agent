@@ -4,7 +4,7 @@
 
 **让你的 AI 代理直接拥有 Telegram 机器人的全部能力——零登录风险、零环境配置。**
 
-专为 AI 代理与自动化流程设计的全功能 Telegram 机器人控制协议（MCP）服务器。采用纯 Python 实现，兼容 mcp SDK 1.x（FastMCP）与 2.x（MCPServer），原生支持 `uvx` 随选即用，完美兼容 VS Code Cline、Claude Desktop 等开发环境。同时支持超短指令别名 `tg-agent`。
+专为 AI 代理与自动化流程设计的全功能 Telegram 机器人控制协议（MCP）服务器。采用纯 Python 实现，兼容 mcp SDK 1.x（FastMCP）与 2.x（MCPServer），原生支持 `uvx` 随选即用，完美兼容 VS Code Cline、Claude Desktop 与 OpenCode V2 等开发环境。同时支持超短指令别名 `tg-agent`。
 
 [![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
@@ -69,9 +69,26 @@
 
 ### 5️⃣ 客户端配置示例
 
+各客户端使用的 MCP 配置结构不同：标准客户端（Cline、Claude Desktop 等）读取顶层 `mcpServers` 对象，OpenCode V2 则读取 `mcp.servers`，且**不兼容 V1 的 MCP 顶层 `mcpServers` 格式**。请依你使用的客户端选择对应区块。
+
+#### 📋 共用说明
+
+> ℹ️ **启动参数请固定使用 `@latest`。** 直接写 `uvx mcp-telegram-agent` 时，uv 会复用已有缓存的构建，服务器可能永远停留在旧版；改用 `mcp-telegram-agent@latest` 会在每次启动时重新向 PyPI 解析最新版本（首次冷启动会多花几秒）。
+
+> 💡 **四个环境变量皆为可选。** 缺少任一变量时服务器仍会正常启动，只在实际调用相关工具时，返回清晰的错误说明。各变量作用：
+
+* `TELEGRAM_BOT_TOKEN` — 你的 Bot Token，所有发送类工具的必要凭证。
+* `TELEGRAM_DEFAULT_CHAT_ID` — 默认收件人；工具调用未提供 `chat_id` 时的目标。
+* `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` — 互动接收白名单，让 AI 代理能「读回」你的回复（文字消息、内联按钮点击、投票作答），行为细节见第 6️⃣ 步。省略时互动接收关闭，`get_updates` / `wait_for_reply` 会返回设置提示。
+* `TELEGRAM_STATE_DIR`（未列入示例的进阶选项）— `getUpdates` offset 持久化文件的存放目录，未设置时默认写入系统临时目录下的 `mcp-telegram-agent` 子目录。
+
+> 💡 想先进行不带凭证的试运行，可整段省略 `env` 区块（OpenCode V2 为 `environment` 区块），之后依工具返回的错误提示逐项补齐即可。
+
+#### 🅰️ 标准 `mcpServers` 客户端（Cline／Claude Desktop 及其他）
+
 在 MCP 配置文件（例如 VS Code 的 `cline_mcp_settings.json` 或 `claude_desktop_config.json`）中加入以下内容。
 
-#### ✅ 推荐配置（启用全部功能）
+##### ✅ 推荐配置（启用全部功能）
 
 一个区块同时启用**发送**与**互动接收**——填入你的令牌、chat_id 与白名单即可：
 
@@ -92,18 +109,8 @@
 }
 ```
 
-> ℹ️ **启动参数请固定使用 `@latest`。** 直接写 `uvx mcp-telegram-agent` 时，uv 会复用已有缓存的构建，服务器可能永远停留在旧版；改用 `mcp-telegram-agent@latest` 会在每次启动时重新向 PyPI 解析最新版本（首次冷启动会多花几秒）。
-
-> 💡 **四个环境变量皆为可选。** 缺少任一变量时服务器仍会正常启动，只在实际调用相关工具时，返回清晰的错误说明。各变量作用：
-
-* `TELEGRAM_BOT_TOKEN` — 你的 Bot Token，所有发送类工具的必要凭证。
-* `TELEGRAM_DEFAULT_CHAT_ID` — 默认收件人；工具调用未提供 `chat_id` 时的目标。
-* `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` — 互动接收白名单，让 AI 代理能「读回」你的回复（文字消息、内联按钮点击、投票作答），行为细节见第 6️⃣ 步。省略时互动接收关闭，`get_updates` / `wait_for_reply` 会返回设置提示。
-* `TELEGRAM_STATE_DIR`（未列入示例的进阶选项）— `getUpdates` offset 持久化文件的存放目录，未设置时默认写入系统临时目录下的 `mcp-telegram-agent` 子目录。
-
-> 💡 想先进行不带凭证的试运行，可整段省略 `env` 区块，之后依工具返回的错误提示逐项补齐即可。
-
-#### 🖥️ 命令行参数（可选）
+<details>
+<summary>🖥️ 命令行参数与免明文 Token 示例（可选）</summary>
 
 所有 CLI 参数均为选填，且优先于对应的环境变量；全部省略时，行为与仅靠环境变量启动完全相同。若不想在配置文件中放明文 Token，可使用以下写法。
 
@@ -140,6 +147,66 @@
 
 > ℹ️ 请把 `MY_TELEGRAM_BOT_TOKEN` 换成你环境中实际存放 Token 的变量名称。若宿主会自行展开 `${env:...}`，服务器会收到展开后的 Token；若不会，服务器会自行读取该变量。可执行 `mcp-telegram-agent --help`（或 `tg-agent --help`）查看所有选项。正常启动与工具执行期间不会向 `stdout` 打印任何文字，确保 MCP stdio JSON-RPC 流不受污染。
 
+</details>
+
+#### 🅱️ OpenCode V2
+
+> ⚠️ **OpenCode V2 不兼容 V1 的 MCP 顶层格式。** 请勿复制上方的 `mcpServers` 区块。OpenCode V2 需在 `opencode.json(c)` 的 `mcp.servers` 下配置服务器——全局配置文件为 `~/.config/opencode/opencode.json(c)`，项目配置文件为 `opencode.json(c)` 或 `.opencode/opencode.json(c)`。
+
+##### ✅ 推荐配置（启用全部功能）
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "Telegram": {
+        "type": "local",
+        "command": ["uvx", "mcp-telegram-agent@latest"],
+        "environment": {
+          "TELEGRAM_BOT_TOKEN": "你的_BOT_TOKEN",
+          "TELEGRAM_DEFAULT_CHAT_ID": "你的_CHAT_ID",
+          "TELEGRAM_ALLOWED_CHAT_IDS": "你的_CHAT_ID,你的第二个_CHAT_ID",
+          "TELEGRAM_ALLOWED_USER_IDS": "你的_USER_ID"
+        }
+      }
+    }
+  }
+}
+```
+
+<details>
+<summary>🔑 免明文 Token 配置（可选）</summary>
+
+OpenCode V2 的 `{env:变量名称}` 会由 OpenCode 宿主端展开后再传入 MCP 进程环境。这与服务器端可自行解析的 `${env:变量名称}` 语法不同；请把 `{env:...}` 放在 `environment` 字段，交由 OpenCode 展开。
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "Telegram": {
+        "type": "local",
+        "command": [
+          "uvx",
+          "mcp-telegram-agent@latest",
+          "--chat-id", "你的_CHAT_ID",
+          "--allowed-chat-ids", "你的_CHAT_ID,你的第二个_CHAT_ID",
+          "--allowed-user-ids", "你的_USER_ID"
+        ],
+        "environment": {
+          "TELEGRAM_BOT_TOKEN": "{env:MY_TELEGRAM_BOT_TOKEN}"
+        }
+      }
+    }
+  }
+}
+```
+
+> ℹ️ 请把 `MY_TELEGRAM_BOT_TOKEN` 换成你环境中实际存放 Token 的变量名称。`{env:...}` 由 OpenCode 宿主端展开，并非服务器端解析；除非宿主也会展开命令参数，否则请勿写入 `--token`。若该变量不存在，Token 解析会失败，工具调用会返回错误且不发出 API 请求。
+
+</details>
+
 ### 6️⃣ 互动接收（白名单）行为
 
 推荐配置已同时填入两份白名单，`get_updates` / `wait_for_reply` 因此可拉取或长轮询你的回复。行为细节：
@@ -172,7 +239,7 @@ cline mcp install mcp-telegram-agent -- uvx mcp-telegram-agent@latest
 ## 🔐 安全说明
 
 * **只需 Bot Token，无需登录账号。** 服务器只调用 Telegram Bot API，不会要求手机号码、登录验证码、两步验证密码或个人账号 session 文件，因此无法借此接管你的个人 Telegram 账号。Bot Token 等同于机器人密码，取得者即可控制机器人；一旦泄露请通过 @BotFather 执行 `/revoke` 撤销。
-* **避免在共享配置中放明文 Token。** 建议在 `env` 使用 `${env:MY_TELEGRAM_BOT_TOKEN}` 占位符（见第 5️⃣ 步），让真实 Token 留在操作系统环境变量而非 `cline_mcp_settings.json`。
+* **避免在共享配置中放明文 Token。** 标准 `mcpServers` 客户端建议在 `env` 使用 `${env:MY_TELEGRAM_BOT_TOKEN}` 占位符（如 `cline_mcp_settings.json`／`claude_desktop_config.json`，见第 5️⃣ 步）；OpenCode V2 则在 `opencode.json(c)`（全局 `~/.config/opencode/opencode.json(c)` 或项目 `opencode.json(c)`）的 `mcp.servers.Telegram.environment` 使用 `{env:MY_TELEGRAM_BOT_TOKEN}`，让真实 Token 留在操作系统环境变量而非配置文件中。
 * **接收功能受白名单管制。** `get_updates` / `wait_for_reply` 只返回 `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` 名单内的消息；未设置白名单时接收功能关闭，仅返回设置提示。
 * **本地执行、不经第三方中转。** `uvx` 在你自己的机器上启动服务器，文件由本机直接上传至 Telegram，不经过第三方服务器。
 * **最小权限暴露。** 机器人只能向已加入的群组／频道（或按过 Start 的用户）发送消息，请只加入必要的聊天室。

@@ -7,7 +7,7 @@
 
 **Give your AI agent full Telegram Bot superpowers — zero login risk, zero setup.**
 
-A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot capabilities. Built with Python (SDK-compatible with both `mcp` 1.x FastMCP and 2.x MCPServer), designed to work seamlessly out-of-the-box with `uvx` and modern AI coding agents like VS Code Cline and Claude Desktop. Also includes the ultra-short command alias `tg-agent`.
+A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot capabilities. Built with Python (SDK-compatible with both `mcp` 1.x FastMCP and 2.x MCPServer), designed to work seamlessly out-of-the-box with `uvx` and modern AI coding agents like VS Code Cline, Claude Desktop, and OpenCode V2. Also includes the ultra-short command alias `tg-agent`.
 
 [![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
@@ -72,9 +72,26 @@ A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot cap
 
 ### 5️⃣ Configuration for AI Clients
 
+Clients use different MCP schemas: standard clients (Cline, Claude Desktop, etc.) read a top-level `mcpServers` object, while OpenCode V2 reads `mcp.servers` and does **not** accept the V1 top-level `mcpServers` format. Pick the block that matches your client.
+
+#### 📋 Shared Notes
+
+> ℹ️ **Always launch with `@latest`.** Plain `uvx mcp-telegram-agent` lets uv reuse whatever build it already cached, so the server can silently stay on an old release forever; `mcp-telegram-agent@latest` re-resolves the newest PyPI version on every launch (the first cold start takes a few extra seconds).
+
+> 💡 **All four environment variables are optional.** If one is missing, the server still starts normally — it returns a clear, human-readable error only when a tool call actually needs it. What each variable does:
+
+* `TELEGRAM_BOT_TOKEN` — your Bot Token; required by all sending tools.
+* `TELEGRAM_DEFAULT_CHAT_ID` — the default recipient used when a tool call omits `chat_id`.
+* `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS` — interactive-receive allowlists so your agent can *read back* your replies (text messages, inline button clicks, poll answers); see step 6️⃣ for details. Omitting them disables receive: `get_updates` / `wait_for_reply` return a setup hint instead.
+* `TELEGRAM_STATE_DIR` (advanced, not shown in the examples) — directory for the persisted `getUpdates` offset file; defaults to a `mcp-telegram-agent` subfolder under the system temp directory.
+
+> 💡 For a credential-free trial run, omit the whole `env` block (or OpenCode V2's `environment` block) and fill in the pieces as the tool error messages instruct.
+
+#### 🅰️ Standard `mcpServers` Clients (Cline / Claude Desktop & Others)
+
 Add the configuration below to your MCP settings file (e.g., `cline_mcp_settings.json` or `claude_desktop_config.json`).
 
-#### ✅ Recommended Configuration (All Features Enabled)
+##### ✅ Recommended Configuration (All Features Enabled)
 
 This single block enables both **sending** and **interactive receive** — just fill in your token, chat ID and allowlists:
 
@@ -95,18 +112,8 @@ This single block enables both **sending** and **interactive receive** — just 
 }
 ```
 
-> ℹ️ **Always launch with `@latest`.** Plain `uvx mcp-telegram-agent` lets uv reuse whatever build it already cached, so the server can silently stay on an old release forever; `mcp-telegram-agent@latest` re-resolves the newest PyPI version on every launch (the first cold start takes a few extra seconds).
-
-> 💡 **All four environment variables are optional.** If one is missing, the server still starts normally — it returns a clear, human-readable error only when a tool call actually needs it. What each variable does:
-
-* `TELEGRAM_BOT_TOKEN` — your Bot Token; required by all sending tools.
-* `TELEGRAM_DEFAULT_CHAT_ID` — the default recipient used when a tool call omits `chat_id`.
-* `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS` — interactive-receive allowlists so your agent can *read back* your replies (text messages, inline button clicks, poll answers); see step 6️⃣ for details. Omitting them disables receive: `get_updates` / `wait_for_reply` return a setup hint instead.
-* `TELEGRAM_STATE_DIR` (advanced, not shown above) — directory for the persisted `getUpdates` offset file; defaults to a `mcp-telegram-agent` subfolder under the system temp directory.
-
-> 💡 For a credential-free trial run, omit the whole `env` block and fill in the pieces as the tool error messages instruct.
-
-#### 🖥️ Command-Line Options (Optional)
+<details>
+<summary>🖥️ Command-Line Options &amp; No-Plaintext Token Example (Optional)</summary>
 
 Every CLI option is optional and takes precedence over the matching environment variable. Omitting all options keeps the environment-variable-only startup behavior unchanged. If you prefer not to put the plaintext token in this file, use the forms below.
 
@@ -143,6 +150,66 @@ To keep the token out of the settings file, put the `${env:...}` placeholder in 
 
 > ℹ️ Replace `MY_TELEGRAM_BOT_TOKEN` with the name of the environment variable that holds your token. If your host expands `${env:...}` itself, the server receives the expanded token; if not, the server reads that variable directly. Run `mcp-telegram-agent --help` (or `tg-agent --help`) to see all options. The CLI never prints anything to `stdout` during normal startup or tool execution, so the MCP stdio JSON-RPC stream stays clean.
 
+</details>
+
+#### 🅱️ OpenCode V2
+
+> ⚠️ **OpenCode V2 is not compatible with V1's top-level MCP format.** Do not copy the `mcpServers` block above. OpenCode V2 configures servers under `mcp.servers` in `opencode.json(c)` — global `~/.config/opencode/opencode.json(c)`, or project `opencode.json(c)` / `.opencode/opencode.json(c)`.
+
+##### ✅ Recommended Configuration (All Features Enabled)
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "Telegram": {
+        "type": "local",
+        "command": ["uvx", "mcp-telegram-agent@latest"],
+        "environment": {
+          "TELEGRAM_BOT_TOKEN": "YOUR_TELEGRAM_BOT_TOKEN",
+          "TELEGRAM_DEFAULT_CHAT_ID": "YOUR_CHAT_ID",
+          "TELEGRAM_ALLOWED_CHAT_IDS": "YOUR_CHAT_ID,YOUR_SECOND_CHAT_ID",
+          "TELEGRAM_ALLOWED_USER_IDS": "YOUR_USER_ID"
+        }
+      }
+    }
+  }
+}
+```
+
+<details>
+<summary>🔑 No-Plaintext Token Configuration (Optional)</summary>
+
+OpenCode V2 expands `{env:VARIABLE_NAME}` on the host side before passing the value to the MCP process. This differs from the `${env:VARIABLE_NAME}` syntax the server resolves itself; keep `{env:...}` in `environment` and let OpenCode expand it.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "Telegram": {
+        "type": "local",
+        "command": [
+          "uvx",
+          "mcp-telegram-agent@latest",
+          "--chat-id", "YOUR_CHAT_ID",
+          "--allowed-chat-ids", "YOUR_CHAT_ID,YOUR_SECOND_CHAT_ID",
+          "--allowed-user-ids", "YOUR_USER_ID"
+        ],
+        "environment": {
+          "TELEGRAM_BOT_TOKEN": "{env:MY_TELEGRAM_BOT_TOKEN}"
+        }
+      }
+    }
+  }
+}
+```
+
+> ℹ️ Replace `MY_TELEGRAM_BOT_TOKEN` with the name of the environment variable that holds your token. `{env:...}` is expanded by OpenCode, not by the server; do not put it in `--token` unless the host expands command arguments too. If the variable is missing, token resolution fails and tool calls return an error without sending API requests.
+
+</details>
+
 ### 6️⃣ Interactive Receive (Allowlist) Behavior
 
 The recommended configuration already fills in both allowlists, so `get_updates` / `wait_for_reply` can fetch or long-poll your replies. Behavior details:
@@ -175,7 +242,7 @@ After installing, fill in `TELEGRAM_BOT_TOKEN` — plus `TELEGRAM_DEFAULT_CHAT_I
 ## 🔐 Security Notes
 
 * **Bot Token only — no account login.** The server only calls the Telegram Bot API. It never asks for your phone number, login code, 2FA password, or a personal-account session file, so your personal Telegram account cannot be taken over through it. Treat the Bot Token as the bot's password: anyone holding it controls the bot, and a leaked token should be revoked with @BotFather (`/revoke`).
-* **Keep the token out of shared settings.** Prefer the `${env:MY_TELEGRAM_BOT_TOKEN}` placeholder in `env` (see step 5️⃣) so the real token stays in your OS environment rather than in `cline_mcp_settings.json`.
+* **Keep the token out of shared settings.** For standard `mcpServers` clients, prefer the `${env:MY_TELEGRAM_BOT_TOKEN}` placeholder in `env` (e.g. `cline_mcp_settings.json` or `claude_desktop_config.json`; see step 5️⃣). For OpenCode V2, use `{env:MY_TELEGRAM_BOT_TOKEN}` in `mcp.servers.Telegram.environment` in `opencode.json(c)` (global `~/.config/opencode/opencode.json(c)` or project `opencode.json(c)`), so the real token stays in your OS environment rather than in the settings file.
 * **Receive is allowlist-gated.** `get_updates` / `wait_for_reply` only return messages from chats/users listed in `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS`. Without an allowlist, receive stays disabled and returns a setup hint.
 * **Local execution, no relay.** `uvx` runs the server on your own machine; files are uploaded straight from your disk to Telegram and never pass through a third-party server.
 * **Least exposure.** A bot can only post to chats it has joined (or to users who pressed Start), so keep its group/channel membership minimal.
