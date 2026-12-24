@@ -379,6 +379,7 @@ OpenCode V2 的 `{env:变量名称}` 会由 OpenCode 宿主端展开后再传入
 * 功能开发一律先进 **`main`** 分支（PR 合并至 main）。
 * 发布**仅**通过 **`release`** 分支：自 `main` 建立 PR 指向 `release`，在 PR 中调升 `pyproject.toml` 的 `version` 后合并，CI 即自动构建并发布至 PyPI，同时自动创建对应的 GitHub Release（`v*` 标签与自动生成的 release notes）。
 * 若未调升版本，workflow 会明确警告并跳过发布——纯文档 PR 不会让 CI 失败。
+* 发布成功后，**Sync Kilo Marketplace** workflow 会自动更新 `Kilo-Org/kilo-marketplace` 的精确版本并创建或更新 PR（需设置 `KILO_MARKETPLACE_TOKEN` repository secret；未设置时会警告并跳过）。
 * `release` 分支已启用分支保护，禁止直接 push，一律经 PR 发布。
 
 ---

@@ -1,0 +1,205 @@
+name: Sync Kilo Marketplace
+
+# 每次成功發布新版本後，自動更新 Kilo Marketplace 條目的精確版本鎖定，
+# 重新產生 mcps/marketplace.yaml，並向 Kilo-Org/kilo-marketplace 建立或更新 PR。
+# 獨立工作流執行，不修改也不影響既有的 PyPI、GitHub Release 與 MCP Registry 發布流程。
+on:
+  workflow_run:
+    workflows: ["Publish to PyPI"]
+    types: [completed]
+    branches: [release]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "要寫入 Kilo Marketplace 的精確版本號（例如 0.3.2）"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync-kilo-marketplace:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      TARGET_REPO: Kilo-Org/kilo-marketplace
+      MCP_ID: mcp-telegram-agent
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Resolve target version
+        id: version
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="$DISPATCH_VERSION"
+          else
+            VERSION=$(grep -Po '(?<=^version = ")[^"]+' pyproject.toml)
+          fi
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$'; then
+            echo "::error::版本號格式無效：$VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "目標版本：$VERSION"
+
+      - name: Check Kilo Marketplace token
+        id: token
+        env:
+          KILO_TOKEN: ${{ secrets.KILO_MARKETPLACE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KILO_TOKEN" ]; then
+            echo "::warning::未設定 KILO_MARKETPLACE_TOKEN repository secret，略過 Kilo Marketplace 同步。"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout Kilo Marketplace fork
+        if: steps.token.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: a19901201/kilo-marketplace
+          token: ${{ secrets.KILO_MARKETPLACE_TOKEN }}
+          path: kilo-marketplace
+          fetch-depth: 0
+
+      - name: Prepare branch and check current pin
+        id: prepare
+        if: steps.token.outputs.skip != 'true'
+        working-directory: kilo-marketplace
+        env:
+          TARGET_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          git remote add upstream "https://github.com/${TARGET_REPO}.git"
+          git fetch --depth=1 upstream main
+          BRANCH="update-${MCP_ID}-v${TARGET_VERSION}"
+          git checkout -B "$BRANCH" FETCH_HEAD
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+
+          if [ ! -f "mcps/${MCP_ID}/MCP.yaml" ]; then
+            echo "::warning::Kilo Marketplace upstream main 尚無 mcps/${MCP_ID}/MCP.yaml，略過同步。"
+            echo "noop=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CURRENT=$(python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          mcp_id = os.environ["MCP_ID"]
+          path = Path(f"mcps/{mcp_id}/MCP.yaml")
+          text = path.read_text(encoding="utf-8")
+          match = re.search(r'"args"\s*:\s*\["' + re.escape(mcp_id) + r'(?:==([^"]+)|@latest)"\]', text)
+          if not match:
+              raise SystemExit(f"::error::找不到 {mcp_id} 的 args 版本條目")
+          print(match.group(1) or "latest")
+          PY
+          )
+          if [ "$CURRENT" = "$TARGET_VERSION" ]; then
+            echo "::notice::Kilo Marketplace 已鎖定 ${MCP_ID}==${TARGET_VERSION}，無需更新。"
+            echo "noop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "目前鎖定版本：$CURRENT，將更新為 $TARGET_VERSION"
+            echo "noop=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup pnpm
+        if: steps.token.outputs.skip != 'true' && steps.prepare.outputs.noop != 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        if: steps.token.outputs.skip != 'true' && steps.prepare.outputs.noop != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+          cache-dependency-path: kilo-marketplace/bin/pnpm-lock.yaml
+
+      - name: Install Kilo Marketplace generator dependencies
+        if: steps.token.outputs.skip != 'true' && steps.prepare.outputs.noop != 'true'
+        working-directory: kilo-marketplace/bin
+        run: pnpm install --frozen-lockfile
+
+      - name: Update pinned version and regenerate MCP catalog
+        if: steps.token.outputs.skip != 'true' && steps.prepare.outputs.noop != 'true'
+        working-directory: kilo-marketplace
+        env:
+          TARGET_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          mcp_id = os.environ["MCP_ID"]
+          version = os.environ["TARGET_VERSION"]
+          path = Path(f"mcps/{mcp_id}/MCP.yaml")
+          text = path.read_text(encoding="utf-8")
+          pattern = re.compile(r'("args"\s*:\s*\["' + re.escape(mcp_id) + r')(?:==[^"]+|@latest)("])')
+          updated, count = pattern.subn(rf'\g<1>=={version}\g<2>', text)
+          if count != 1:
+              raise SystemExit(f"::error::預期更新一個 args 版本條目，實際找到 {count} 個")
+          path.write_text(updated, encoding="utf-8")
+          print(f"已鎖定 {mcp_id}=={version}")
+          PY
+
+          pnpm exec tsx generate-mcps-marketplace.ts
+          grep -q "${MCP_ID}==${TARGET_VERSION}" "mcps/${MCP_ID}/MCP.yaml"
+          grep -q "${MCP_ID}==${TARGET_VERSION}" mcps/marketplace.yaml
+
+          CHANGED=$(git status --porcelain | sed 's/^...//' | sort)
+          EXPECTED=$(printf '%s\n' "mcps/${MCP_ID}/MCP.yaml" "mcps/marketplace.yaml" | sort)
+          if [ "$CHANGED" != "$EXPECTED" ]; then
+            echo "::error::產生非預期的檔案變更："
+            printf '%s\n' "$CHANGED"
+            exit 1
+          fi
+
+      - name: Commit, push and open pull request
+        if: steps.token.outputs.skip != 'true' && steps.prepare.outputs.noop != 'true'
+        working-directory: kilo-marketplace
+        env:
+          TARGET_VERSION: ${{ steps.version.outputs.version }}
+          BRANCH: ${{ steps.prepare.outputs.branch }}
+          GH_TOKEN: ${{ secrets.KILO_MARKETPLACE_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "mcps/${MCP_ID}/MCP.yaml" mcps/marketplace.yaml
+          git commit -m "Update ${MCP_ID} to v${TARGET_VERSION}"
+          git push --force origin "HEAD:refs/heads/${BRANCH}"
+
+          PR_NUMBER=$(gh api -X GET "repos/${TARGET_REPO}/pulls" -f state=open -f head="a19901201:${BRANCH}" --jq '.[0].number // empty')
+          if [ -n "$PR_NUMBER" ]; then
+            echo "已更新既有的 Kilo Marketplace PR #${PR_NUMBER}。"
+            exit 0
+          fi
+
+          cat > /tmp/kilo-pr-body.md <<EOF
+          Automated update of the pinned PyPI version for ${MCP_ID}.
+
+          - Pin: ${MCP_ID}==${TARGET_VERSION}
+          - Regenerated: mcps/marketplace.yaml via generate-mcps-marketplace.ts
+          - Release: https://github.com/a19901201/mcp-telegram-agent/releases/tag/v${TARGET_VERSION}
+          EOF
+
+          gh pr create \
+            --repo "$TARGET_REPO" \
+            --base main \
+            --head "a19901201:${BRANCH}" \
+            --title "Update ${MCP_ID} to v${TARGET_VERSION}" \
+            --body-file /tmp/kilo-pr-body.md
