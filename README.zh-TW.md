@@ -4,7 +4,7 @@
 
 **讓你的 AI 代理直接擁有 Telegram 機器人的全部能力——零登入風險、零環境設定。**
 
-專為 AI 代理與自動化流程設計的全功能 Telegram 機器人控制協議（MCP）伺服器。採用純 Python 實作，相容 mcp SDK 1.x（FastMCP）與 2.x（MCPServer），原生支援 `uvx` 隨選即用，完美相容 VS Code Cline、Claude Desktop 與 OpenCode V2 等開發環境。同時支援超短指令別名 `tg-agent`。
+專為 AI 代理與自動化流程設計的全功能 Telegram 機器人控制協議（MCP）伺服器。採用純 Python 實作，相容 mcp SDK 1.x（FastMCP）與 2.x（MCPServer），原生支援 `uvx` 隨選即用，完美相容 OpenCode V2、Claude Desktop 等開發環境。同時支援超短指令別名 `tg-agent`。
 
 [![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
@@ -69,7 +69,7 @@
 
 ### 5️⃣ 用戶端配置範例
 
-各用戶端使用的 MCP 設定結構不同：標準用戶端（Cline、Claude Desktop 等）讀取頂層 `mcpServers` 物件，OpenCode V2 則讀取 `mcp.servers`，且**不相容 V1 的 MCP 頂層 `mcpServers` 格式**。請依你使用的用戶端選擇對應區塊。
+各用戶端使用的 MCP 設定結構不同：通用格式讀取頂層 `mcpServers` 物件，OpenCode V2 則讀取 `mcp.servers`，且**不相容 V1 的 MCP 頂層 `mcpServers` 格式**。請依你使用的用戶端選擇對應區塊。
 
 #### 📋 共用說明
 
@@ -84,9 +84,9 @@
 
 > 💡 想先進行不帶憑證的試運行，可整段省略 `env` 區塊（OpenCode V2 為 `environment` 區塊），之後依工具回傳的錯誤提示逐項補齊即可。
 
-#### 🅰️ 標準 `mcpServers` 用戶端（Cline／Claude Desktop 及其他）
+#### 🅰️ 通用 `mcpServers` 格式
 
-在 MCP 設定檔（例如 VS Code 的 `cline_mcp_settings.json` 或 `claude_desktop_config.json`）中加入以下內容。
+在 MCP 設定檔（例如 `claude_desktop_config.json`）中加入以下內容；也支援 Cline（`cline_mcp_settings.json`）。
 
 ##### ✅ 推薦配置（啟用全部功能）
 
@@ -221,25 +221,10 @@ OpenCode V2 的 `{env:變數名稱}` 會由 OpenCode 宿主端展開後再傳入
 
 ---
 
-## 🏪 Cline Marketplace
-
-本專案已提交上架 [Cline Marketplace](https://github.com/cline/marketplace)（entry：`registry/mcps/mcp-telegram-agent`，PR [#768](https://github.com/cline/marketplace/pull/768)）。合併後即可直接安裝：
-
-* **Cline 介面** — 開啟 MCP Marketplace，搜尋 **Telegram Agent** 後安裝。
-* **命令列** — 執行：
-
-```bash
-cline mcp install mcp-telegram-agent -- uvx mcp-telegram-agent@latest
-```
-
-安裝完成後填入 `TELEGRAM_BOT_TOKEN`；若需要使用互動接收，再補上 `TELEGRAM_DEFAULT_CHAT_ID` 與白名單（見第 5️⃣ 步）。
-
----
-
 ## 🔐 安全性說明
 
 * **只需 Bot Token，無須登入帳號。** 伺服器只呼叫 Telegram Bot API，不會要求手機號碼、登入驗證碼、兩步驟密碼或個人帳號 session 檔，因此無法藉此接管你的個人 Telegram 帳號。Bot Token 等同機器人密碼，取得者即可控制機器人；一旦外洩請透過 @BotFather 執行 `/revoke` 撤銷。
-* **避免在共用設定檔放明文 Token。** 標準 `mcpServers` 用戶端建議在 `env` 使用 `${env:MY_TELEGRAM_BOT_TOKEN}` 佔位符（如 `cline_mcp_settings.json`／`claude_desktop_config.json`，見第 5️⃣ 步）；OpenCode V2 則在 `opencode.json(c)`（全域 `~/.config/opencode/opencode.json(c)` 或專案 `opencode.json(c)`）的 `mcp.servers.Telegram.environment` 使用 `{env:MY_TELEGRAM_BOT_TOKEN}`，讓真實 Token 留在作業系統環境變數而非設定檔中。
+* **避免在共用設定檔放明文 Token。** 通用 `mcpServers` 格式建議在 `env` 使用 `${env:MY_TELEGRAM_BOT_TOKEN}` 佔位符（如 `claude_desktop_config.json`，見第 5️⃣ 步）；OpenCode V2 則在 `opencode.json(c)`（全域 `~/.config/opencode/opencode.json(c)` 或專案 `opencode.json(c)`）的 `mcp.servers.Telegram.environment` 使用 `{env:MY_TELEGRAM_BOT_TOKEN}`，讓真實 Token 留在作業系統環境變數而非設定檔中。
 * **接收功能受白名單管制。** `get_updates` / `wait_for_reply` 只回傳 `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` 名單內的訊息；未設定白名單時接收功能關閉，僅回傳設定提示。
 * **本機執行、不經第三方中繼。** `uvx` 在你自己的機器上啟動伺服器，檔案由本機直接上傳至 Telegram，不經過第三方伺服器。
 * **最小權限暴露。** 機器人只能對已加入的群組／頻道（或按過 Start 的使用者）發送訊息，請只加入必要的聊天室。
@@ -394,6 +379,7 @@ cline mcp install mcp-telegram-agent -- uvx mcp-telegram-agent@latest
 * 功能開發一律先進 **`main`** 分支（PR 合併至 main）。
 * 發布**僅**透過 **`release`** 分支：自 `main` 建立 PR 指向 `release`，在 PR 中調升 `pyproject.toml` 的 `version` 後合併，CI 即自動建置並發布至 PyPI，同時自動建立對應的 GitHub Release（`v*` 標籤與自動生成的 release notes）。
 * 若未調升版本，workflow 會明確警告並跳過發布——純文件 PR 不會讓 CI 失敗。
+* 發布成功後，**Sync Kilo Marketplace** workflow 會自動更新 `Kilo-Org/kilo-marketplace` 的精確版本並建立或更新 PR（需設定 `KILO_MARKETPLACE_TOKEN` repository secret；未設定時會警告並略過）。
 * `release` 分支已啟用分支保護，禁止直接 push，一律經 PR 發布。
 
 ---
