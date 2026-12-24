@@ -382,6 +382,7 @@ Once configured, simply talk to your AI agent in natural language — it picks t
 * Develop against **`main`** — all feature work and PRs land here.
 * Publishing happens **only** from the **`release`** branch: open a PR `main` → `release`, bump `version` in `pyproject.toml` within the PR, then merge — CI builds and publishes to PyPI automatically, and creates a matching GitHub Release (`v*` tag + auto-generated notes).
 * If the version was not bumped, the workflow skips publishing with a clear warning — docs-only PRs won't break CI.
+* After a successful publication, the **Sync Kilo Marketplace** workflow automatically updates the pinned version in `Kilo-Org/kilo-marketplace` and opens or updates a PR (requires the `KILO_MARKETPLACE_TOKEN` repository secret; if unset, it skips with a warning).
 * Direct pushes to `release` are blocked by branch protection; always go through a PR.
 
 ---
