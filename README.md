@@ -7,7 +7,7 @@
 
 **Give your AI agent full Telegram Bot superpowers — zero login risk, zero setup.**
 
-A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot capabilities. Built with Python (SDK-compatible with both `mcp` 1.x FastMCP and 2.x MCPServer), designed to work seamlessly out-of-the-box with `uvx` and modern AI coding agents like VS Code Cline, Claude Desktop, and OpenCode V2. Also includes the ultra-short command alias `tg-agent`.
+A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot capabilities. Built with Python (SDK-compatible with both `mcp` 1.x FastMCP and 2.x MCPServer), designed to work seamlessly out-of-the-box with `uvx` and modern AI environments like OpenCode V2 (Claude Desktop is also supported). Also includes the ultra-short command alias `tg-agent`.
 
 [![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
@@ -72,7 +72,7 @@ A Model Context Protocol (MCP) server empowering AI agents with Telegram Bot cap
 
 ### 5️⃣ Configuration for AI Clients
 
-Clients use different MCP schemas: standard clients (Cline, Claude Desktop, etc.) read a top-level `mcpServers` object, while OpenCode V2 reads `mcp.servers` and does **not** accept the V1 top-level `mcpServers` format. Pick the block that matches your client.
+Clients use different MCP schemas: the generic format reads a top-level `mcpServers` object, while OpenCode V2 reads `mcp.servers` and does **not** accept the V1 top-level `mcpServers` format. Pick the block that matches your client.
 
 #### 📋 Shared Notes
 
@@ -87,9 +87,9 @@ Clients use different MCP schemas: standard clients (Cline, Claude Desktop, etc.
 
 > 💡 For a credential-free trial run, omit the whole `env` block (or OpenCode V2's `environment` block) and fill in the pieces as the tool error messages instruct.
 
-#### 🅰️ Standard `mcpServers` Clients (Cline / Claude Desktop & Others)
+#### 🅰️ Generic `mcpServers` Format
 
-Add the configuration below to your MCP settings file (e.g., `cline_mcp_settings.json` or `claude_desktop_config.json`).
+Add the configuration below to your MCP settings file (e.g., `claude_desktop_config.json`); Cline (`cline_mcp_settings.json`) is also supported.
 
 ##### ✅ Recommended Configuration (All Features Enabled)
 
@@ -224,25 +224,10 @@ The recommended configuration already fills in both allowlists, so `get_updates`
 
 ---
 
-## 🏪 Cline Marketplace
-
-This server has been submitted to the [Cline Marketplace](https://github.com/cline/marketplace) — entry `registry/mcps/mcp-telegram-agent`, PR [#768](https://github.com/cline/marketplace/pull/768). Once merged you can install it directly:
-
-* **Cline UI** — open the MCP Marketplace, search for **Telegram Agent**, then install.
-* **CLI** — run:
-
-```bash
-cline mcp install mcp-telegram-agent -- uvx mcp-telegram-agent@latest
-```
-
-After installing, fill in `TELEGRAM_BOT_TOKEN` — plus `TELEGRAM_DEFAULT_CHAT_ID` and the allowlists if you want interactive receive (see step 5️⃣).
-
----
-
 ## 🔐 Security Notes
 
 * **Bot Token only — no account login.** The server only calls the Telegram Bot API. It never asks for your phone number, login code, 2FA password, or a personal-account session file, so your personal Telegram account cannot be taken over through it. Treat the Bot Token as the bot's password: anyone holding it controls the bot, and a leaked token should be revoked with @BotFather (`/revoke`).
-* **Keep the token out of shared settings.** For standard `mcpServers` clients, prefer the `${env:MY_TELEGRAM_BOT_TOKEN}` placeholder in `env` (e.g. `cline_mcp_settings.json` or `claude_desktop_config.json`; see step 5️⃣). For OpenCode V2, use `{env:MY_TELEGRAM_BOT_TOKEN}` in `mcp.servers.Telegram.environment` in `opencode.json(c)` (global `~/.config/opencode/opencode.json(c)` or project `opencode.json(c)`), so the real token stays in your OS environment rather than in the settings file.
+* **Keep the token out of shared settings.** For the generic `mcpServers` format, prefer the `${env:MY_TELEGRAM_BOT_TOKEN}` placeholder in `env` (e.g. `claude_desktop_config.json`; see step 5️⃣). For OpenCode V2, use `{env:MY_TELEGRAM_BOT_TOKEN}` in `mcp.servers.Telegram.environment` in `opencode.json(c)` (global `~/.config/opencode/opencode.json(c)` or project `opencode.json(c)`), so the real token stays in your OS environment rather than in the settings file.
 * **Receive is allowlist-gated.** `get_updates` / `wait_for_reply` only return messages from chats/users listed in `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS`. Without an allowlist, receive stays disabled and returns a setup hint.
 * **Local execution, no relay.** `uvx` runs the server on your own machine; files are uploaded straight from your disk to Telegram and never pass through a third-party server.
 * **Least exposure.** A bot can only post to chats it has joined (or to users who pressed Start), so keep its group/channel membership minimal.
