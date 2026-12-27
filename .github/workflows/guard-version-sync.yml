@@ -16,7 +16,7 @@ jobs:
     name: metadata-version-sync
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
       - name: Check all version fields match pyproject.toml
         run: |

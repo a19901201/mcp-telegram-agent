@@ -7,7 +7,9 @@
 
 import argparse
 import asyncio
+import hashlib
 import json
+import logging
 import os
 import re
 import sys
@@ -442,27 +444,46 @@ def _state_file() -> Path:
         if state_dir
         else Path(tempfile.gettempdir()) / "mcp-telegram-agent"
     )
-    base.mkdir(parents=True, exist_ok=True)
-    return base / "updates_state.json"
+    token, _ = resolve_bot_token()
+    if not token:
+        raise ValueError("Bot identity unavailable")
+    identity = hashlib.sha256(token.partition(":")[0].encode()).hexdigest()[:24]
+    return base / f"updates_state_{identity}.json"
 
 
 def _load_offset() -> int:
     """讀取上次處理到的 update_id；檔案不存在或格式異常時回 0。"""
-    path = _state_file()
     try:
+        path = _state_file()
         data = json.loads(path.read_text(encoding="utf-8"))
-        return int(data.get("offset", 0))
-    except (FileNotFoundError, json.JSONDecodeError, TypeError, ValueError):
+        value = data.get("offset") if isinstance(data, dict) else None
+        if type(value) is not int or value < 0:
+            raise ValueError("Invalid offset")
+        return value
+    except FileNotFoundError:
+        return 0
+    except (OSError, ValueError) as exc:
+        logging.warning("Cannot read update state (%s); restarting at 0", type(exc).__name__)
         return 0
 
 
 def _save_offset(offset: int) -> None:
     """把最新 offset 寫回狀態檔，避免 MCP 重啟後重複讀取舊訊息。"""
-    path = _state_file()
+    tmp = None
     try:
-        path.write_text(json.dumps({"offset": offset}), encoding="utf-8")
-    except OSError:
-        pass
+        path = _state_file()
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False, encoding='utf-8') as f:
+            tmp = Path(f.name)
+            json.dump({"offset": offset}, f)
+        tmp.replace(path)
+    except (OSError, ValueError) as exc:
+        logging.warning("Cannot save update state (%s); updates may repeat", type(exc).__name__)
+        if tmp:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                logging.warning("Cannot remove temporary update state")
 
 
 def _normalize_update(update: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -567,18 +588,26 @@ def _filter_updates(
     return result
 
 
+class PollError(str):
+    def __new__(cls, message: str, code: int, retry_after: int = 0):
+        error = super().__new__(cls, message)
+        error.code = code if isinstance(code, int) else 502
+        error.retry_after = retry_after if isinstance(retry_after, int) else 0
+        return error
+
+
 async def _get_updates_once(
     offset: int,
     timeout_s: int,
     allowed_updates: List[str],
-) -> tuple[Optional[List[Dict[str, Any]]], Optional[str]]:
-    """呼叫一次 getUpdates；回傳 (原始 updates 清單, 錯誤訊息)。
+) -> tuple[Optional[List[Dict[str, Any]]], Optional[PollError]]:
+    """呼叫一次 getUpdates；回傳原始 updates 清單與結構化錯誤。
 
     長輪詢 timeout 上限 50 秒（Telegram API 限制）。
     """
     token, token_err = resolve_bot_token()
     if not token:
-        return None, token_err or MISSING_BOT_TOKEN
+        return None, PollError(token_err or MISSING_BOT_TOKEN, 401)
 
     url = f"https://api.telegram.org/bot{token}/getUpdates"
     payload = {
@@ -591,16 +620,21 @@ async def _get_updates_once(
     try:
         async with httpx.AsyncClient(timeout=timeout_s + 10.0) as client:
             resp = await client.post(url, json=payload)
-            result = resp.json()
-    except Exception as e:
-        return None, f"Connection Error (getUpdates): {_redact_token(str(e), token)}"
-
-    if resp.status_code == 200 and result.get("ok"):
-        return result.get("result") or [], None
-
-    desc = result.get("description", resp.text) if isinstance(result, dict) else resp.text
-    # 同一 token 只能有一個輪詢者，409 衝突為常見不可重試錯誤
-    return None, f"Telegram API Error (getUpdates): {_redact_token(str(desc), token)}"
+    except Exception as exc:
+        return None, PollError(f"Connection Error (getUpdates): {_redact_token(str(exc), token)}", 0)
+    try:
+        result = resp.json()
+    except ValueError:
+        result = None
+    if not isinstance(result, dict):
+        result = {}
+    if resp.status_code == 200 and result.get('ok') and isinstance(result.get('result'), list):
+        return result['result'], None
+    code = result.get('error_code') or resp.status_code
+    params = result.get('parameters') or {}
+    delay = params.get('retry_after', 0) if isinstance(params, dict) else 0
+    desc = _redact_token(str(result.get('description', 'Invalid response')), token)
+    return None, PollError(f"Telegram API Error (getUpdates, {code}): {desc}", code, delay)
 
 
 def _validate_receive_env() -> Optional[str]:
@@ -656,15 +690,17 @@ async def get_updates(
         offset=offset, timeout_s=2, allowed_updates=_ALLOWED_UPDATES
     )
     if err:
-        return err
+        return str(err)
 
     normalized: List[Dict[str, Any]] = []
     max_id = offset
     for u in raw_updates:
+        if not isinstance(u, dict) or type(u.get('update_id')) is not int:
+            continue
+        max_id = max(max_id, u['update_id'] + 1)
         item = _normalize_update(u)
         if item:
             normalized.append(item)
-            max_id = max(max_id, item["update_id"] + 1)
 
     filtered = _filter_updates(
         normalized, allowed_chat_ids, allowed_user_ids, wanted_types, chat_hint
@@ -687,7 +723,7 @@ async def get_updates(
     if not filtered:
         return (
             f"No pending updates matching filter. / 沒有符合條件的待處理更新"
-            f"（offset={max_id}）"
+            f"（offset={next_offset}）"
         )
 
     if mark_read and auto_answer:
@@ -741,31 +777,44 @@ async def wait_for_reply(
     deadline = asyncio.get_event_loop().time() + max(1, timeout)
 
     offset = _load_offset()
+    last_error = None
+    backoff = max(1, poll_interval)
     while True:
         remaining = deadline - asyncio.get_event_loop().time()
         if remaining <= 0:
+            if last_error:
+                return str(last_error)
             return (
                 f"Timeout: no matching reply within {timeout}s. / "
                 f"逾時：{timeout} 秒內未收到符合的回覆"
             )
 
         slice_s = min(max(1, int(remaining)), 10)
-        raw_updates, err = await _get_updates_once(
-            offset=offset, timeout_s=slice_s, allowed_updates=_ALLOWED_UPDATES
-        )
+        try:
+            raw_updates, err = await asyncio.wait_for(_get_updates_once(
+                offset=offset, timeout_s=slice_s, allowed_updates=_ALLOWED_UPDATES
+            ), timeout=remaining)
+        except asyncio.TimeoutError:
+            continue
+        last_error = err
         if err:
-            # 409 衝突等不可重試錯誤直接回傳；網路抖動則退避後續試
-            if "409" in err or "Conflict" in err:
-                return err
-            # 退避至少 1 秒（poll_interval<=0 時避免緊密重試），且不睡過 deadline
-            await asyncio.sleep(min(max(1, int(poll_interval)), remaining))
+            if err.code not in (0, 429) and err.code < 500:
+                return str(err)
+            delay = max(backoff, err.retry_after)
+            if delay >= deadline - asyncio.get_running_loop().time():
+                return str(err)
+            await asyncio.sleep(delay)
+            backoff = min(backoff * 2, 30)
             continue
 
+        backoff = max(1, poll_interval)
         for u in raw_updates:
+            if not isinstance(u, dict) or type(u.get('update_id')) is not int:
+                continue
+            offset = max(offset, u['update_id'] + 1)
             item = _normalize_update(u)
             if not item:
                 continue
-            offset = max(offset, item["update_id"] + 1)
             matched = _filter_updates(
                 [item], allowed_chat_ids, allowed_user_ids, wanted_types, chat_hint
             )
@@ -1241,23 +1290,30 @@ async def send_poll(
     if not target:
         return MISSING_CHAT_ID
 
+    if not question.strip() or len(question) > 300:
+        return 'Error: Poll question must contain 1-300 characters.'
+    if not 1 <= len(options) <= 12 or any(not s.strip() or len(s) > 100 for s in options):
+        return 'Error: Provide 1-12 nonblank options of at most 100 characters each.'
     if type == "quiz":
         if correct_option_id is None:
             return "Error: Quiz type requires correct_option_id. / 錯誤：測驗模式必須提供正確選項編號"
-        if len(options) < 2 or len(options) > 10:
-            return "Error: Poll options must contain between 2 and 10 items. / 錯誤：選項數量必須介於 2 至 10 個"
+        if not 0 <= correct_option_id < len(options):
+            return 'Error: correct_option_id must be a zero-based option index.'
+        if len(explanation) > 200 or explanation.count('\n') > 2:
+            return 'Error: Quiz explanation exceeds 200 characters or two line breaks.'
+    elif correct_option_id is not None or explanation:
+        return 'Error: Answers and explanations require quiz mode.'
 
     payload: Dict[str, Any] = {
         "chat_id": target,
         "question": question,
-        "options": json.dumps(options),
+        "options": [{"text": option} for option in options],
         "type": type,
         "is_anonymous": is_anonymous,
     }
-    if type == "regular":
-        payload["allows_multiple_answers"] = allows_multiple_answers
-    else:
-        payload["correct_option_id"] = correct_option_id
+    payload["allows_multiple_answers"] = allows_multiple_answers
+    if type == "quiz":
+        payload["correct_option_ids"] = [correct_option_id]
         if explanation:
             payload["explanation"] = explanation
 
