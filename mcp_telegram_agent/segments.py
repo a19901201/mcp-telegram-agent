@@ -7,7 +7,12 @@ _HTML = regex.compile(r'''</?([a-zA-Z0-9-]+)(?:\s+(?:"[^"]*"|'[^']*'|[^>"'])*)?>
 _MARKDOWN = regex.compile(r'\\[_*`\[]|```[\w+-]*\n|```|`|\*|_|\[[^\]\n]*\]\([^\n)]*\)|\X')
 
 
-def _tokens(text, html):
+def _tokens(text, mode):
+    if mode == 'Plain':
+        for token in regex.finditer(r'\X', text):
+            yield token[0], ()
+        return
+    html = mode == 'HTML'
     stack = []
     for match in (_HTML if html else _MARKDOWN).finditer(text):
         token = match[0]
@@ -35,11 +40,11 @@ def split_text(text, mode, numbered):
         return [text]
     limit = 4096 - (2 * len(str(len(text))) + 5 if numbered else 0)
     pieces, pending = [], []
-    prefix = suffix = ''
+    prefix = ''
     used = 0
-    for token, stack in _tokens(text, mode == 'HTML'):
+    for token, stack in _tokens(text, mode):
         closing = ''.join(pair[1] for pair in reversed(stack))
-        if used + len(token) + len(closing) > limit:
+        while used + len(token) + len(closing) > limit:
             if not pending:
                 raise ValueError('A single formatted element exceeds the Telegram limit')
             cut = len(pending)
@@ -50,20 +55,29 @@ def split_text(text, mode, numbered):
                 if found:
                     cut = found
                     break
+            # Carry opening markers with their content to avoid empty spans.
+            while cut and len(pending[cut-1][1]) > (len(pending[cut-2][1]) if cut > 1 else 0):
+                if pending[cut-1][0] != pending[cut-1][1][-1][0]:
+                    break
+                cut -= 1
+            if not cut:
+                raise ValueError('A formatted element exceeds the Telegram limit')
             active = pending[cut-1][1]
             suffix = ''.join(pair[1] for pair in reversed(active))
-            pieces.append(prefix + ''.join(t for t, _ in pending[:cut]) + suffix)
+            part = prefix + ''.join(t for t, _ in pending[:cut]) + suffix
+            if part.strip():
+                pieces.append(part)
             prefix = ''.join(pair[0] for pair in active)
             pending = pending[cut:]
             used = len(prefix) + sum(len(t) for t, _ in pending)
-            if used + len(token) + len(closing) > limit:
-                raise ValueError('A formatted element exceeds the Telegram limit')
         pending.append((token, stack))
         used += len(token)
-    pieces.append(prefix + ''.join(t for t, _ in pending))
-    if any(not part.strip() for part in pieces):
+    tail = prefix + ''.join(t for t, _ in pending)
+    if tail.strip():
+        pieces.append(tail)
+    if not pieces:
         raise ValueError('Cannot send a whitespace-only segment')
-    if numbered:
-        left = '[' if mode == 'HTML' else r'\['
+    if numbered and len(pieces) > 1:
+        left = r'\[' if mode == 'Markdown' else '['
         pieces = [f'{left}{i}/{len(pieces)}] {part}' for i, part in enumerate(pieces, 1)]
     return pieces

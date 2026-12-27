@@ -1,4 +1,4 @@
-### 3️⃣ Send to Groups or Channels (Optional)
+### Send to Groups or Channels (Optional)
 
 * **Add the bot to the group** first (via group settings → *Add members*). For channels, the bot must be added as an **administrator** to post.
 * **Group IDs are negative numbers** (e.g. `-1001234567890`). To find one:
@@ -6,15 +6,15 @@
   * Disable the bot's *Group Privacy* via @BotFather (`/setprivacy` → select your bot → *Disable*), post a message in the group, then check `getUpdates` via the Bot API.
 * Once the bot is a member of the group/channel, it can send messages there — no extra configuration needed.
 
-### 4️⃣ Sending to Any Chat at Runtime
+### Sending to Any Chat at Runtime
 
-`TELEGRAM_DEFAULT_CHAT_ID` is only the **fallback target**. Every tool accepts an optional `chat_id` parameter, so you can simply ask your AI agent to *"send this to chat ID -1001234567890"*:
+`TELEGRAM_DEFAULT_CHAT_ID` is only the **fallback target**. Sending tools accept an optional `chat_id` parameter, so you can simply ask your AI agent to *"send this to chat ID -1001234567890"*:
 
 * `chat_id` **omitted** → the message goes to the `TELEGRAM_DEFAULT_CHAT_ID` from your config.
 * `chat_id` **provided** → the message goes to that user/group/channel instead.
 * Requirement: the bot must be a member of that group/channel (or the target user must have pressed Start on the bot).
 
-### 5️⃣ Configuration for AI Clients
+### Configuration for AI Clients
 
 Clients use different MCP schemas: the generic format reads a top-level `mcpServers` object, while OpenCode V2 reads `mcp.servers` and does **not** accept the V1 top-level `mcpServers` format. Pick the block that matches your client.
 
@@ -23,7 +23,7 @@ Clients use different MCP schemas: the generic format reads a top-level `mcpServ
 
 * `TELEGRAM_BOT_TOKEN` — your Bot Token; required by all sending tools.
 * `TELEGRAM_DEFAULT_CHAT_ID` — the default recipient used when a tool call omits `chat_id`.
-* `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS` — interactive-receive allowlists so your agent can *read back* your replies (text messages, inline button clicks, poll answers); see step 6️⃣ for details. Omitting them disables receive: `get_updates` / `wait_for_reply` return a setup hint instead.
+* `TELEGRAM_ALLOWED_CHAT_IDS` / `TELEGRAM_ALLOWED_USER_IDS` — interactive-receive allowlists so your agent can *read back* your replies (text messages, inline button clicks, poll answers); see [interactive receive](interactive.md). Omitting them disables receive: `get_updates` / `wait_for_reply` return a setup hint instead.
 * `TELEGRAM_STATE_DIR` (advanced, not shown in the examples) — directory for the persisted `getUpdates` offset file; defaults to a `mcp-telegram-agent` subfolder under the system temp directory.
 
 > 💡 For a credential-free trial run, omit the whole `env` block (or OpenCode V2's `environment` block) and fill in the pieces as the tool error messages instruct.

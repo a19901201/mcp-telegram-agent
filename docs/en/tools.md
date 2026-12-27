@@ -26,6 +26,8 @@
 
 ### `send_text_message`
 
+Use `parse_mode: "Plain"` for literal text. Distinct actions that collide after 64-byte truncation are rejected before sending. Use short, unique callback values.
+
 - `text`: `required`
 - `chat_id`: `null`
 - `parse_mode`: `"Markdown"`
@@ -33,6 +35,8 @@
 - `protect_content`: `false`
 - `inline_buttons`: `null`
 - `remove_keyboard`: `false`
+- `auto_split`: `true`
+- `show_part_numbers`: `false`
 
 ### `send_chat_action`
 
@@ -142,6 +146,10 @@
 - `types`: `null`
 - `timeout`: `25`
 - `poll_interval`: `2`
+- `target_message_id`: `null`
+- `user_id`: `null`
+- `callback_data`: `null`
+- `answer_deferred`: `false`
 - `auto_answer`: `true`
 
 ### `answer_callback_query`

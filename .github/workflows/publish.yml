@@ -38,17 +38,29 @@ jobs:
           VERSION=$(grep -Po '(?<=^version = ")[^"]+' pyproject.toml)
           HTTP=$(curl -sS --retry 3 --max-time 30 -o /tmp/pypi.json -w "%{http_code}" "https://pypi.org/pypi/mcp-telegram-agent/$VERSION/json")
           if [ "$HTTP" != 200 ] && [ "$HTTP" != 404 ]; then exit 1; fi
-          if [ "$HTTP" = "200" ]; then
-            PYPI_VER=$(python3 -c "import json;print(json.load(open('/tmp/pypi.json'))['info']['version'])")
-            if [ "$VERSION" = "$PYPI_VER" ]; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "::warning::版本 $VERSION 已存在於 PyPI，本次合併不發布。要發布新版請在 PR 中 bump pyproject.toml。"
-              echo "### 未發布：版本 $VERSION 已存在於 PyPI，請在 PR 中 bump 版本" >> "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
+          if [ "$HTTP" = 404 ]; then
+            echo 'wheel=true' >> "$GITHUB_OUTPUT"
+            echo 'sdist=true' >> "$GITHUB_OUTPUT"
+            echo 'skip=false' >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "將發布版本: $VERSION"
+          python3 - "$VERSION" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          with open('/tmp/pypi.json') as f:
+              meta = json.load(f)
+          if meta['info']['version'] != sys.argv[1] or meta['info'].get('yanked'):
+              raise SystemExit('Unexpected or withdrawn PyPI version')
+          if not meta['urls'] or any(f['yanked'] for f in meta['urls']):
+              raise SystemExit('Missing or withdrawn PyPI distribution; inspect manually')
+          available = {f['packagetype'] for f in meta['urls']}
+          print('wheel=' + str('bdist_wheel' not in available).lower())
+          print('sdist=' + str('sdist' not in available).lower())
+          print('skip=' + str({'bdist_wheel', 'sdist'} <= available).lower())
+          PY
+          if grep -Fxq 'skip=true' "$GITHUB_OUTPUT"; then
+            echo "::warning::PyPI $VERSION already contains both distributions."
+            echo "### PyPI $VERSION already complete; upload skipped" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # 鎖檔守門：uv.lock 內記錄的本專案版本必須與 pyproject.toml 一致，
       # 避免發布時鎖檔版本漂移。bump 版本的 PR 應一併執行 uv lock 同步鎖檔。
@@ -87,7 +99,13 @@ jobs:
       # 憑證由 GitHub Secrets 注入（PYPI_API_TOKEN），不寫入任何檔案
       - name: Publish to PyPI
         if: steps.guard.outputs.skip == 'false'
-        run: uv publish
+        run: |
+          set -euo pipefail
+          files=()
+          if [[ '${{ steps.guard.outputs.wheel }}' == true ]]; then files+=(dist/*.whl); fi
+          if [[ '${{ steps.guard.outputs.sdist }}' == true ]]; then files+=(dist/*.tar.gz); fi
+          test "${#files[@]}" -gt 0
+          uv publish "${files[@]}"
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
 
@@ -165,6 +183,12 @@ jobs:
                       continue
                   if meta["info"]["version"] != ver:
                       raise SystemExit(f"::error::PyPI 回傳版本不符：預期 {ident} {ver}，實得 {meta['info']['version']}")
+                  available = {f['packagetype'] for f in meta['urls'] if not f['yanked']}
+                  if not {'bdist_wheel', 'sdist'} <= available:
+                      if time.time() > deadline:
+                          raise SystemExit(f'::error::Incomplete PyPI release: {ident} {ver}')
+                      time.sleep(15)
+                      continue
                   print(f"PyPI 已就緒：{ident} {ver}")
                   break
           PY

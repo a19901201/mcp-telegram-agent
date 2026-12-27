@@ -1,4 +1,4 @@
-### 3️⃣ 发送到群组或频道（可选）
+### 发送到群组或频道（可选）
 
 * 先**把机器人加入群组**（群组设置 → 加入成员）。频道则须将机器人设为**管理员**才能发文。
 * **群组 ID 为负数**（如 `-1001234567890`）。获取方式：
@@ -6,15 +6,15 @@
   * 先在 @BotFather 执行 `/setprivacy` → 选择你的机器人 → **Disable**（关闭隐私模式），在群组内发一条消息后，再以 `getUpdates` 查询。
 * 机器人一旦成为群组／频道成员，即可直接发送消息，无需额外配置。
 
-### 4️⃣ 运行时发送到任意 Chat
+### 运行时发送到任意 Chat
 
-`TELEGRAM_DEFAULT_CHAT_ID` 只是**默认收件人**。所有工具都接受可选的 `chat_id` 参数，你可以直接对 AI 代理说「把这条消息发到 chat ID -1001234567890」：
+`TELEGRAM_DEFAULT_CHAT_ID` 只是**默认收件人**。发送工具接受可选的 `chat_id` 参数，你可以直接对 AI 代理说「把这条消息发到 chat ID -1001234567890」：
 
 * **未提供** `chat_id` → 消息送到配置文件中的 `TELEGRAM_DEFAULT_CHAT_ID`。
 * **有提供** `chat_id` → 消息改送到指定的用户／群组／频道。
 * 前提：机器人必须已在该群组／频道内（或该用户已对机器人按过 Start）。
 
-### 5️⃣ 客户端配置示例
+### 客户端配置示例
 
 各客户端使用的 MCP 配置结构不同：通用格式读取顶层 `mcpServers` 对象，OpenCode V2 则读取 `mcp.servers`，且**不兼容 V1 的 MCP 顶层 `mcpServers` 格式**。请依你使用的客户端选择对应区块。
 
@@ -23,7 +23,7 @@
 
 * `TELEGRAM_BOT_TOKEN` — 你的 Bot Token，所有发送类工具的必要凭证。
 * `TELEGRAM_DEFAULT_CHAT_ID` — 默认收件人；工具调用未提供 `chat_id` 时的目标。
-* `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` — 互动接收白名单，让 AI 代理能「读回」你的回复（文字消息、内联按钮点击、投票作答），行为细节见第 6️⃣ 步。省略时互动接收关闭，`get_updates` / `wait_for_reply` 会返回设置提示。
+* `TELEGRAM_ALLOWED_CHAT_IDS`／`TELEGRAM_ALLOWED_USER_IDS` — 互动接收白名单，让 AI 代理能「读回」你的回复（文字消息、内联按钮点击、投票作答），详见[互动接收](interactive.md)。省略时互动接收关闭，`get_updates` / `wait_for_reply` 会返回设置提示。
 * `TELEGRAM_STATE_DIR`（未列入示例的进阶选项）— `getUpdates` offset 持久化文件的存放目录，未设置时默认写入系统临时目录下的 `mcp-telegram-agent` 子目录。
 
 > 💡 想先进行不带凭证的试运行，可整段省略 `env` 区块（OpenCode V2 为 `environment` 区块），之后依工具返回的错误提示逐项补齐即可。

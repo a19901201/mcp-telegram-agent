@@ -16,3 +16,5 @@ Example: default chat `100`, allowed chats `100,200`. With no explicit `chat_id`
 * Without an allowlist, `get_updates` / `wait_for_reply` return a setup hint instead of updates. Restart the MCP server after editing `env`.
 
 > ⚠️ **Timing matters:** Telegram keeps a callback query valid for only a few seconds. `get_updates` and `wait_for_reply` answer button clicks automatically right when they are received (default `auto_answer: true`); only if you disable it must you call `answer_callback_query` immediately after a click is returned — long gaps are rejected with `query is too old` (a platform limit, not a bug).
+
+One server serializes reads per bot. Use a single polling process. `check_connection` reports invalid or duplicate IDs and `receive.deferred` queue counts, types and chat IDs. Only enable `answer_deferred: true` with `auto_answer: true` to acknowledge buffered clicks immediately. Leave it off for manual replies.
