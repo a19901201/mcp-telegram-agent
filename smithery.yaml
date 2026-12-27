@@ -16,11 +16,24 @@ startCommand:
         type: string
         title: Allowed Chat IDs
         description: Optional comma-separated allowlist of chat IDs permitted to interact with the bot.
+      telegramAllowedUserIds:
+        type: string
+        title: Allowed User IDs
+      telegramReceiveScope:
+        type: string
+        enum: [default, allowlist]
+        default: default
+      telegramStateDir:
+        type: string
+        title: Update state directory
   commandFunction: |-
     (config) => {
       const env = {};
       if (config && config.telegramBotToken) env.TELEGRAM_BOT_TOKEN = config.telegramBotToken;
       if (config && config.telegramDefaultChatId) env.TELEGRAM_DEFAULT_CHAT_ID = config.telegramDefaultChatId;
       if (config && config.telegramAllowedChatIds) env.TELEGRAM_ALLOWED_CHAT_IDS = config.telegramAllowedChatIds;
+      if (config && config.telegramAllowedUserIds) env.TELEGRAM_ALLOWED_USER_IDS = config.telegramAllowedUserIds;
+      if (config && config.telegramReceiveScope) env.TELEGRAM_RECEIVE_SCOPE = config.telegramReceiveScope;
+      if (config && config.telegramStateDir) env.TELEGRAM_STATE_DIR = config.telegramStateDir;
       return { command: 'uvx', args: ['mcp-telegram-agent'], env };
     }
