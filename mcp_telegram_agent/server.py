@@ -637,11 +637,121 @@ async def _get_updates_once(
     return None, PollError(f"Telegram API Error (getUpdates, {code}): {desc}", code, delay)
 
 
+async def _inspect(method: str, chat_id: Optional[str] = None) -> dict:
+    token, _ = resolve_bot_token()
+    if not token:
+        return {'ok': False, 'code': 'TOKEN_CONFIGURATION'}
+    if method == 'getChat' and not chat_id:
+        return {'ok': False, 'code': 'MISSING_CHAT_ID'}
+    try:
+        async with httpx.AsyncClient(timeout=8) as client:
+            resp = await client.post(f'https://api.telegram.org/bot{token}/{method}',
+                                     json={'chat_id': chat_id} if chat_id else {})
+        data = resp.json()
+    except httpx.RequestError:
+        return {'ok': False, 'code': 'NETWORK_ERROR'}
+    except ValueError:
+        return {'ok': False, 'code': 'INVALID_RESPONSE'}
+    if not isinstance(data, dict):
+        return {'ok': False, 'code': 'INVALID_RESPONSE'}
+    if not data.get('ok') or resp.status_code != 200:
+        status = data.get('error_code', resp.status_code)
+        code = {401: 'INVALID_BOT_TOKEN', 403: 'FORBIDDEN', 429: 'RATE_LIMITED'}.get(status, 'API_ERROR')
+        if method == 'getChat' and status == 400:
+            code = 'CHAT_UNAVAILABLE'
+        return {'ok': False, 'code': code}
+    result = data.get('result')
+    if not isinstance(result, dict) or (method != 'getWebhookInfo' and not result.get('id')):
+        return {'ok': False, 'code': 'INVALID_RESPONSE'}
+    if method == 'getWebhookInfo':
+        return {'ok': True, 'active': bool(result.get('url'))}
+    fields = ('id', 'username', 'first_name', 'can_join_groups', 'can_read_all_group_messages') if method == 'getMe' else ('id', 'type', 'title', 'first_name', 'username')
+    return {'ok': True, **{k: result[k] for k in fields if k in result}}
+
+
+@mcp.tool()
+async def get_bot_info() -> str:
+    """Check the configured bot's identity and capabilities without sending a message."""
+    return json.dumps(await _inspect('getMe'), ensure_ascii=False)
+
+
+@mcp.tool()
+async def get_chat_info(chat_id: Optional[str] = None) -> str:
+    """Look up the specified or default chat. Successful lookup does not verify delivery."""
+    return json.dumps(await _inspect('getChat', chat_id or get_default_chat_id()), ensure_ascii=False)
+
+
+@mcp.tool()
+async def check_connection(chat_id: Optional[str] = None) -> str:
+    """Diagnose bot, chat, allowlists, offset storage and webhook without sending or polling."""
+    bot = await _inspect('getMe')
+    target = chat_id or get_default_chat_id()
+    chats = _parse_id_list(get_allowed_chat_ids())
+    users = _parse_id_list(get_allowed_user_ids())
+    scope = _receive_scope()
+    receive = {'configured': bool(chats or users), 'chat_allowlist_count': len(chats),
+               'user_allowlist_count': len(users), 'scope': scope if scope in ('default', 'allowlist') else None}
+    errors, warnings, suggestions = [], [], []
+    chat = {'configured': bool(target), 'accessible': None}
+    if not bot['ok']:
+        errors.append(bot['code'])
+        suggestions.append('Verify the configured token with BotFather.' if bot['code'] in ('INVALID_BOT_TOKEN', 'TOKEN_CONFIGURATION') else 'Check connectivity and retry later.')
+    else:
+        if target:
+            info = await _inspect('getChat', target)
+            if info['ok']:
+                chat.update(info, accessible=True)
+            else:
+                errors.append(info['code'])
+                if info['code'] in ('CHAT_UNAVAILABLE', 'FORBIDDEN'):
+                    chat['accessible'] = False
+                suggestions.append('Check the chat ID and bot membership or send /start in private.')
+        else:
+            warnings.append('MISSING_CHAT_ID')
+            suggestions.append('Set TELEGRAM_DEFAULT_CHAT_ID or pass chat_id.')
+        webhook = await _inspect('getWebhookInfo')
+        receive['webhook_active'] = webhook.get('active')
+        if not webhook['ok']:
+            warnings.append('WEBHOOK_CHECK_FAILED')
+        elif webhook['active']:
+            warnings.append('WEBHOOK_ACTIVE')
+            suggestions.append('Use a dedicated polling bot if you need to receive updates.')
+        try:
+            path = _state_file()
+            parent = path.parent if path.parent.exists() else path.parent.parent
+            if not parent.is_dir() or not os.access(parent, os.W_OK) or (path.exists() and not path.is_file()):
+                warnings.append('CHECK_STATE_DIRECTORY')
+        except OSError:
+            warnings.append('CHECK_STATE_DIRECTORY')
+    if not receive['configured']:
+        warnings.append('RECEIVE_DISABLED')
+        suggestions.append('Set an allowlist only if replies are needed.')
+    if not receive['scope']:
+        errors.append('INVALID_RECEIVE_SCOPE')
+        suggestions.append('Use default or allowlist for TELEGRAM_RECEIVE_SCOPE.')
+    return json.dumps({'ok': not errors, 'status': 'error' if errors else 'warning' if warnings else 'healthy',
+                       'token': {'configured': bool(_CLI_TOKEN or os.getenv(_BOT_TOKEN_ENV)),
+                                 'valid': True if bot['ok'] else False if bot['code'] == 'INVALID_BOT_TOKEN' else None},
+                       'bot': bot, 'chat': chat, 'receive': receive,
+                       'delivery': {'verified': False, 'test_message_sent': False},
+                       'errors': errors, 'warnings': warnings, 'suggestions': suggestions}, ensure_ascii=False)
+
+
+def _receive_scope() -> str:
+    return os.getenv('TELEGRAM_RECEIVE_SCOPE', 'default').strip().lower() or 'default'
+
+
+def _receive_chat(chat_id: Optional[str]) -> Optional[str]:
+    return chat_id or (get_default_chat_id() if _receive_scope() == 'default' else None)
+
+
 def _validate_receive_env() -> Optional[str]:
     """接收工具的前置檢查：回傳錯誤訊息或 None（通過）。"""
     _token, token_err = resolve_bot_token()
     if token_err:
         return token_err
+    if _receive_scope() not in ('default', 'allowlist'):
+        return 'Error: TELEGRAM_RECEIVE_SCOPE must be default or allowlist.'
     if not _parse_id_list(get_allowed_chat_ids()) and not _parse_id_list(
         get_allowed_user_ids()
     ):
@@ -660,7 +770,7 @@ async def get_updates(
     """Fetch pending user updates (messages, button clicks, poll answers) once without waiting.
 
     一次性拉取待處理的更新並歸一化回傳，不等待新訊息。
-    chat_id 未傳時使用 TELEGRAM_DEFAULT_CHAT_ID；未設定白名單時回傳設定提示。
+    chat_id 未傳時依 TELEGRAM_RECEIVE_SCOPE 決定是否限定預設聊天室；未設定白名單時回傳設定提示。
     types 可選 message、callback_query、poll_answer，預設全部。
     mark_read=False 時不移動 offset，同一批訊息下次仍會回傳（預設會讀取並推進）。
     auto_answer=True（預設，僅 mark_read=True 時生效）時，回傳的 callback_query
@@ -683,7 +793,7 @@ async def get_updates(
     allowed_chat_ids = _parse_id_list(get_allowed_chat_ids())
     allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
-    chat_hint = chat_id or get_default_chat_id()
+    chat_hint = _receive_chat(chat_id)
 
     offset = _load_offset()
     raw_updates, err = await _get_updates_once(
@@ -773,7 +883,7 @@ async def wait_for_reply(
     allowed_chat_ids = _parse_id_list(get_allowed_chat_ids())
     allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
-    chat_hint = chat_id or get_default_chat_id()
+    chat_hint = _receive_chat(chat_id)
     deadline = asyncio.get_event_loop().time() + max(1, timeout)
 
     offset = _load_offset()
