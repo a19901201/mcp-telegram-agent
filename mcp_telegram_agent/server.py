@@ -27,6 +27,8 @@ except ImportError:  # mcp 1.x
 
 from pydantic import BaseModel, Field
 
+from mcp_telegram_agent.segments import split_text
+
 mcp = MCPServer("TelegramAgentMCP")
 
 # 所有設定皆為選填：未設定時伺服器仍可正常啟動，
@@ -384,7 +386,8 @@ def _check_local_file(
 
 
 async def _execute_post(
-    endpoint: str, payload: dict, files: Optional[dict] = None
+    endpoint: str, payload: dict, files: Optional[dict] = None, *,
+    sent_ids: Optional[List[int]] = None, retry_limit: bool = False,
 ) -> str:
     """發送請求至 Telegram API 並回傳標準結果。"""
     token, token_err = resolve_bot_token()
@@ -398,6 +401,11 @@ async def _execute_post(
                 resp = await client.post(url, data=payload, files=files)
             else:
                 resp = await client.post(url, json=payload)
+                if retry_limit and resp.status_code == 429:
+                    delay = resp.json().get('parameters', {}).get('retry_after')
+                    if type(delay) is int and 0 < delay <= 30:
+                        await asyncio.sleep(delay)
+                        resp = await client.post(url, json=payload)
 
             result = resp.json()
             if resp.status_code == 200 and result.get("ok"):
@@ -405,6 +413,8 @@ async def _execute_post(
                 # sendChatAction、answerCallbackQuery 等回傳 true，僅文字/檔案類回傳物件
                 if isinstance(raw_result, dict):
                     message_id = raw_result.get("message_id")
+                    if sent_ids is not None and isinstance(message_id, int):
+                        sent_ids.append(message_id)
                     return (
                         f"Success ({endpoint}), message ID: {message_id}"
                         if message_id
@@ -759,6 +769,26 @@ def _validate_receive_env() -> Optional[str]:
     return None
 
 
+_deferred: Dict[Path, Dict[int, dict]] = {}
+
+
+def _buffered(chats, users, types, hint, limit, consume, predicate=None):
+    queue = _deferred.get(_state_file(), {})
+    eligible = _filter_updates(list(queue.values()), chats, users, types, hint)
+    items = [i for i in eligible if predicate is None or predicate(i)][:max(1, limit)]
+    if consume:
+        for item in items:
+            del queue[item['update_id']]
+    return items
+
+
+async def _reply_batch(items, offset, answer):
+    if answer:
+        await _auto_answer_callbacks(items)
+    return json.dumps({'count': len(items), 'next_offset': offset, 'updates': items},
+                      ensure_ascii=False, indent=2)
+
+
 @mcp.tool()
 async def get_updates(
     chat_id: Optional[str] = None,
@@ -796,6 +826,10 @@ async def get_updates(
     chat_hint = _receive_chat(chat_id)
 
     offset = _load_offset()
+    buffered = _buffered(allowed_chat_ids, allowed_user_ids, wanted_types, chat_hint,
+                         limit, mark_read)
+    if buffered:
+        return await _reply_batch(buffered, offset, mark_read and auto_answer)
     raw_updates, err = await _get_updates_once(
         offset=offset, timeout_s=2, allowed_updates=_ALLOWED_UPDATES
     )
@@ -836,19 +870,7 @@ async def get_updates(
             f"（offset={next_offset}）"
         )
 
-    if mark_read and auto_answer:
-        # 取回當下立即應答回調，避免 agent 之後手動應答已超窗
-        await _auto_answer_callbacks(filtered)
-
-    return json.dumps(
-        {
-            "count": len(filtered),
-            "next_offset": next_offset,
-            "updates": filtered,
-        },
-        ensure_ascii=False,
-        indent=2,
-    )
+    return await _reply_batch(filtered, next_offset, mark_read and auto_answer)
 
 
 @mcp.tool()
@@ -858,8 +880,15 @@ async def wait_for_reply(
     timeout: int = 25,
     poll_interval: int = 2,
     auto_answer: bool = True,
+    target_message_id: Optional[int] = None,
+    user_id: Optional[str] = None,
+    callback_data: Optional[str] = None,
 ) -> str:
     """Wait for the next user reply (message, button click, or poll answer) via long polling.
+
+    target_message_id matches a direct reply or a button on that message in a numeric chat.
+    user_id and callback_data are exact additional filters. Targeted waits defer up to
+    100 other allowed events per bot in this process for get_updates or another wait.
 
     長輪詢等待使用者下一則回覆（訊息／按鈕點擊／投票作答）。
     連續長輪詢（每段最長 10 秒）直到 timeout 秒內出現符合項目或逾時；
@@ -872,7 +901,7 @@ async def wait_for_reply(
     注意：
     - 首次呼叫（尚無狀態檔）時會先撈回全部 pending updates，最舊的先被
       比對回傳；建議先以 get_updates(mark_read=False) 預覽確認沒有積壓。
-    - types 以外的更新仍會被讀取推進（offset 單一串流，無法單獨保留）；
+    - 未指定精準條件時，types 以外的更新仍會被讀取推進；
       若等待訊息期間按鈕被點擊，該 callback_query 會被消耗而不回傳，
       需要接收點擊事件時請讓 types 涵蓋 callback_query。
     """
@@ -884,9 +913,32 @@ async def wait_for_reply(
     allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
     chat_hint = _receive_chat(chat_id)
+    precise = any(v is not None for v in (target_message_id, user_id, callback_data))
+    if target_message_id is not None:
+        if target_message_id <= 0 or not re.fullmatch(r'-?[0-9]+', chat_hint or ''):
+            return 'Error: target_message_id requires a positive message ID and numeric chat_id.'
+        if not {'message', 'callback_query'}.intersection(wanted_types):
+            return 'Error: target_message_id cannot match poll answers.'
+    if callback_data is not None and 'callback_query' not in wanted_types:
+        return 'Error: callback_data requires callback_query in types.'
+
+    def matches(item):
+        if user_id is not None and str(item['user_id']) != user_id:
+            return False
+        if callback_data is not None and (item['type'] != 'callback_query' or item['text'] != callback_data):
+            return False
+        if target_message_id is None:
+            return True
+        field = 'reply_to_message_id' if item['type'] == 'message' else 'message_id'
+        return str(item['chat_id']) == chat_hint and item['payload'].get(field) == target_message_id
+
     deadline = asyncio.get_event_loop().time() + max(1, timeout)
 
     offset = _load_offset()
+    buffered = _buffered(allowed_chat_ids, allowed_user_ids, wanted_types, chat_hint, 1, True, matches)
+    if buffered:
+        return await _reply_batch(buffered, offset, auto_answer)
+    queue = _deferred.setdefault(_state_file(), {}) if precise else None
     last_error = None
     backoff = max(1, poll_interval)
     while True:
@@ -928,16 +980,16 @@ async def wait_for_reply(
             matched = _filter_updates(
                 [item], allowed_chat_ids, allowed_user_ids, wanted_types, chat_hint
             )
-            if matched:
+            if matched and matches(item):
                 _save_offset(offset)
-                if auto_answer:
-                    # 取回當下立即應答回調，避免 agent 之後手動應答已超窗
-                    await _auto_answer_callbacks(matched)
-                return json.dumps(
-                    {"count": 1, "next_offset": offset, "updates": matched},
-                    ensure_ascii=False,
-                    indent=2,
-                )
+                return await _reply_batch(matched, offset, auto_answer)
+            if queue is not None and _filter_updates(
+                [item], allowed_chat_ids, allowed_user_ids, _ALLOWED_UPDATES, None
+            ):
+                if len(queue) >= 100:
+                    _save_offset(u['update_id'])
+                    return 'Deferred queue full. Drain with get_updates for the relevant chats/types.'
+                queue[u['update_id']] = item
         # 這批沒有符合者，offset 已推進，存檔避免重複讀取
         _save_offset(offset)
 
@@ -1061,8 +1113,13 @@ async def send_text_message(
     protect_content: bool = False,
     inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
     remove_keyboard: bool = False,
+    auto_split: bool = True,
+    show_part_numbers: bool = False,
 ) -> str:
     """Send text messages with Markdown/HTML formatting, silent mode, protection, or inline buttons.
+
+    Long text splits by default. Optional part numbers; buttons on the final part only.
+    Multiple parts return JSON with message_ids, last_message_id and first failed part if any.
 
     發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護與行內按鈕。
     inline_buttons 為二維陣列（每列一列按鈕）；按鈕可傳 InlineButton 物件，
@@ -1084,6 +1141,25 @@ async def send_text_message(
     }
 
     markup = _build_reply_markup(inline_buttons, remove_keyboard)
+    if auto_split and len(text) > 4096:
+        try:
+            parts = split_text(text, parse_mode, show_part_numbers)
+        except ValueError as exc:
+            return f'Error: {exc}'
+        ids: List[int] = []
+        report = {'total_parts': len(parts), 'message_ids': ids, 'ok': True}
+        for index, part in enumerate(parts, 1):
+            if index > 1:
+                await asyncio.sleep(1)
+            chunk = dict(payload, text=part)
+            if markup and index == len(parts):
+                chunk['reply_markup'] = markup
+            result = await _execute_post('sendMessage', chunk, sent_ids=ids, retry_limit=True)
+            if len(ids) != index:
+                report.update(ok=False, failed_part=index, error=result)
+                break
+        report['last_message_id'] = ids[-1] if ids else None
+        return json.dumps(report, ensure_ascii=False)
     if markup:
         payload["reply_markup"] = markup
 
