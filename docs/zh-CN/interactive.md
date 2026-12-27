@@ -16,3 +16,5 @@
 * 未设置白名单时，`get_updates` / `wait_for_reply` 只会返回设置提示。修改 `env` 后请重启 MCP 服务器。
 
 > ⚠️ **时机是关键：** Telegram 的 callback_query 只有数秒有效。`get_updates` 与 `wait_for_reply` 预设开启 `auto_answer`，取回按钮点击的当下就会自动应答；仅当关闭该选项时，才需要在收到按钮点击后立刻调用 `answer_callback_query`——间隔过长会收到 `query is too old`（平台限制，并非程序错误）。
+
+同一服务器会依次处理同一 Bot 的收件，请只启动一个轮询进程。`check_connection` 会提示无效或重复的 ID，并在 `receive.deferred` 显示暂存数量、类型及聊天室 ID。只有同时设置 `answer_deferred: true` 和 `auto_answer: true` 才会提前应答暂存按钮；需要手动应答时请保持提前应答关闭。

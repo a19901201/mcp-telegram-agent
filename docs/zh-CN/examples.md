@@ -98,7 +98,7 @@
 ```json
 {
   "tool": "wait_for_reply",
-  "arguments": { "types": ["callback_query"], "timeout": 25 }
+  "arguments": { "types": ["callback_query"], "timeout": 25, "auto_answer": false }
 }
 ```
 

@@ -14,9 +14,13 @@ import os
 import re
 import sys
 import tempfile
+from contextvars import ContextVar
+from functools import wraps
+from inspect import signature
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 from urllib.parse import quote
+from weakref import WeakValueDictionary
 
 import httpx
 
@@ -30,6 +34,18 @@ from pydantic import BaseModel, Field
 from mcp_telegram_agent.segments import split_text
 
 mcp = MCPServer("TelegramAgentMCP")
+
+
+def _safe_http_record(record: logging.LogRecord) -> bool:
+    # HTTPX records the full request URL even on success. Telegram puts the
+    # credential in the path. Drop these records before any handler sees them.
+    message = record.getMessage().lower()
+    return 'api.telegram.org' not in message and not re.search(r'/bot[0-9]+(?::|%3a)', message)
+
+
+for _logger in ('httpx', 'httpcore', 'httpcore.http11', 'httpcore.http2',
+                'httpcore.connection', 'httpcore.proxy', 'httpcore.socks'):
+    logging.getLogger(_logger).addFilter(_safe_http_record)
 
 # 所有設定皆為選填：未設定時伺服器仍可正常啟動，
 # 僅在實際呼叫需要權杖、預設 chat_id 或白名單的工具時回傳錯誤說明。
@@ -299,6 +315,20 @@ def _truncate_utf8(value: str, limit: int = CALLBACK_DATA_MAX_BYTES) -> str:
     return ""
 
 
+class _InvalidButton(ValueError):
+    pass
+
+
+def _validate_keyboard(func):
+    @wraps(func)
+    async def checked(*args, **kwargs):
+        try:
+            return await func(*args, **kwargs)
+        except _InvalidButton as exc:
+            return f'Error: {exc}'
+    return checked
+
+
 def _build_reply_markup(
     inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
     remove_keyboard: bool = False,
@@ -313,22 +343,21 @@ def _build_reply_markup(
     """
     if inline_buttons:
         keyboard = []
+        originals = {}
         for row in inline_buttons:
             row_btns = []
             for btn in row:
-                if isinstance(btn, str):
-                    item: Dict[str, Any] = {
-                        "text": btn,
-                        "callback_data": _truncate_utf8(btn),
-                    }
+                if not isinstance(btn, str) and btn.url:
+                    item = {'text': btn.text, 'url': btn.url}
                 else:
-                    item = {"text": btn.text}
-                    if btn.url:
-                        item["url"] = btn.url
-                    else:
-                        item["callback_data"] = _truncate_utf8(
-                            btn.callback_data or btn.text
-                        )
+                    label = btn if isinstance(btn, str) else btn.text
+                    raw = label if isinstance(btn, str) else btn.callback_data or label
+                    data = _truncate_utf8(raw)
+                    if not data.strip():
+                        raise _InvalidButton('Callback data cannot be blank.')
+                    if originals.setdefault(data, raw) != raw:
+                        raise _InvalidButton('Different actions share the first 64 bytes. Use distinct short callback_data values.')
+                    item = {'text': label, 'callback_data': data}
                 row_btns.append(item)
             keyboard.append(row_btns)
         return json.dumps({"inline_keyboard": keyboard})
@@ -702,6 +731,15 @@ async def check_connection(chat_id: Optional[str] = None) -> str:
     receive = {'configured': bool(chats or users), 'chat_allowlist_count': len(chats),
                'user_allowlist_count': len(users), 'scope': scope if scope in ('default', 'allowlist') else None}
     errors, warnings, suggestions = [], [], []
+    for kind, ids, pattern in [('CHAT', chats, r'-?[1-9][0-9]*'), ('USER', users, r'[1-9][0-9]*')]:
+        if any(not re.fullmatch(pattern, value) for value in ids):
+            warnings.append(f'INVALID_{kind}_ALLOWLIST')
+            suggestions.append(f'Check TELEGRAM_ALLOWED_{kind}_IDS for nonnumeric IDs or unresolved placeholders.')
+        if len(set(ids)) != len(ids):
+            warnings.append(f'DUPLICATE_{kind}_IDS')
+    if scope == 'default' and target and chats and target not in chats and not users:
+        warnings.append('CHAT_OUTSIDE_ALLOWLIST')
+        suggestions.append('Use an allowed numeric chat_id when receiving messages.')
     chat = {'configured': bool(target), 'accessible': None}
     if not bot['ok']:
         errors.append(bot['code'])
@@ -728,6 +766,11 @@ async def check_connection(chat_id: Optional[str] = None) -> str:
             suggestions.append('Use a dedicated polling bot if you need to receive updates.')
         try:
             path = _state_file()
+            pending = _deferred.get(path, {})
+            receive['deferred'] = _queue_info(pending)
+            if len(pending) >= _QUEUE_LIMIT:
+                warnings.append('DEFERRED_QUEUE_FULL')
+                suggestions.append('Drain deferred chats with get_updates(mark_read=True).')
             parent = path.parent if path.parent.exists() else path.parent.parent
             if not parent.is_dir() or not os.access(parent, os.W_OK) or (path.exists() and not path.is_file()):
                 warnings.append('CHECK_STATE_DIRECTORY')
@@ -769,7 +812,46 @@ def _validate_receive_env() -> Optional[str]:
     return None
 
 
+_QUEUE_LIMIT = 100
 _deferred: Dict[Path, Dict[int, dict]] = {}
+_receive_locks = WeakValueDictionary()
+_wait_deadline = ContextVar('wait_deadline', default=None)
+
+
+def _queue_info(queue):
+    return {'count': len(queue), 'capacity': _QUEUE_LIMIT,
+            'types': sorted({item['type'] for item in queue.values()}),
+            'chat_ids': sorted({str(item['chat_id']) for item in queue.values() if item['chat_id'] is not None})}
+
+
+def _serialize_receive(func):
+    # Keep the read/poll/commit transaction together for each bot in this MCP server.
+    params = signature(func)
+
+    @wraps(func)
+    async def receive(*args, **kwargs):
+        error = _validate_receive_env()
+        if error:
+            return error
+        lock = _receive_locks.setdefault(_state_file(), asyncio.Lock())
+        if 'timeout' not in params.parameters:
+            async with lock:
+                return await func(*args, **kwargs)
+        bound = params.bind(*args, **kwargs)
+        bound.apply_defaults()
+        timeout = max(1, bound.arguments['timeout'])
+        deadline = asyncio.get_running_loop().time() + timeout
+        try:
+            await asyncio.wait_for(lock.acquire(), timeout)
+        except asyncio.TimeoutError:
+            return f'Timeout: receiver busy for {timeout}s.'
+        key = _wait_deadline.set(deadline)
+        try:
+            return await func(*args, **kwargs)
+        finally:
+            _wait_deadline.reset(key)
+            lock.release()
+    return receive
 
 
 def _buffered(chats, users, types, hint, limit, consume, predicate=None):
@@ -790,6 +872,7 @@ async def _reply_batch(items, offset, answer):
 
 
 @mcp.tool()
+@_serialize_receive
 async def get_updates(
     chat_id: Optional[str] = None,
     types: Optional[List[ReceiveType]] = None,
@@ -816,10 +899,6 @@ async def get_updates(
     updates，且 mark_read 預設 true 會將其讀取推進；若不想消耗歷史積壓，
     第一次呼叫請先以 mark_read=False 預覽。
     """
-    env_err = _validate_receive_env()
-    if env_err:
-        return env_err
-
     allowed_chat_ids = _parse_id_list(get_allowed_chat_ids())
     allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
@@ -839,7 +918,7 @@ async def get_updates(
     normalized: List[Dict[str, Any]] = []
     max_id = offset
     for u in raw_updates:
-        if not isinstance(u, dict) or type(u.get('update_id')) is not int:
+        if not isinstance(u, dict) or type(u.get('update_id')) is not int or u['update_id'] < offset:
             continue
         max_id = max(max_id, u['update_id'] + 1)
         item = _normalize_update(u)
@@ -874,6 +953,7 @@ async def get_updates(
 
 
 @mcp.tool()
+@_serialize_receive
 async def wait_for_reply(
     chat_id: Optional[str] = None,
     types: Optional[List[ReceiveType]] = None,
@@ -883,12 +963,14 @@ async def wait_for_reply(
     target_message_id: Optional[int] = None,
     user_id: Optional[str] = None,
     callback_data: Optional[str] = None,
+    answer_deferred: bool = False,
 ) -> str:
     """Wait for the next user reply (message, button click, or poll answer) via long polling.
 
     target_message_id matches a direct reply or a button on that message in a numeric chat.
     user_id and callback_data are exact additional filters. Targeted waits defer up to
     100 other allowed events per bot in this process for get_updates or another wait.
+    Set answer_deferred=True with auto_answer=True to acknowledge buffered clicks immediately.
 
     長輪詢等待使用者下一則回覆（訊息／按鈕點擊／投票作答）。
     連續長輪詢（每段最長 10 秒）直到 timeout 秒內出現符合項目或逾時；
@@ -905,10 +987,6 @@ async def wait_for_reply(
       若等待訊息期間按鈕被點擊，該 callback_query 會被消耗而不回傳，
       需要接收點擊事件時請讓 types 涵蓋 callback_query。
     """
-    env_err = _validate_receive_env()
-    if env_err:
-        return env_err
-
     allowed_chat_ids = _parse_id_list(get_allowed_chat_ids())
     allowed_user_ids = _parse_id_list(get_allowed_user_ids())
     wanted_types = types or ["message", "callback_query", "poll_answer"]
@@ -932,7 +1010,7 @@ async def wait_for_reply(
         field = 'reply_to_message_id' if item['type'] == 'message' else 'message_id'
         return str(item['chat_id']) == chat_hint and item['payload'].get(field) == target_message_id
 
-    deadline = asyncio.get_event_loop().time() + max(1, timeout)
+    deadline = _wait_deadline.get()
 
     offset = _load_offset()
     buffered = _buffered(allowed_chat_ids, allowed_user_ids, wanted_types, chat_hint, 1, True, matches)
@@ -973,6 +1051,8 @@ async def wait_for_reply(
         for u in raw_updates:
             if not isinstance(u, dict) or type(u.get('update_id')) is not int:
                 continue
+            if u['update_id'] < offset:
+                continue
             offset = max(offset, u['update_id'] + 1)
             item = _normalize_update(u)
             if not item:
@@ -986,10 +1066,13 @@ async def wait_for_reply(
             if queue is not None and _filter_updates(
                 [item], allowed_chat_ids, allowed_user_ids, _ALLOWED_UPDATES, None
             ):
-                if len(queue) >= 100:
+                if len(queue) >= _QUEUE_LIMIT:
                     _save_offset(u['update_id'])
-                    return 'Deferred queue full. Drain with get_updates for the relevant chats/types.'
+                    return 'Deferred queue full. Drain with get_updates: ' + json.dumps(_queue_info(queue))
                 queue[u['update_id']] = item
+                if auto_answer and answer_deferred and item['type'] == 'callback_query':
+                    _save_offset(offset)
+                    await _auto_answer_callbacks([item])
         # 這批沒有符合者，offset 已推進，存檔避免重複讀取
         _save_offset(offset)
 
@@ -1016,7 +1099,7 @@ async def _auto_answer_callbacks(items: List[Dict[str, Any]]) -> None:
     auto_answer_error=<原因>；任何應答失敗都不會阻斷更新本身回傳。
     """
     for item in items:
-        if item.get("type") != "callback_query":
+        if item.get("type") != "callback_query" or item['payload'].get('auto_answered'):
             continue
         cb_id = (item.get("payload") or {}).get("callback_query_id")
         if not cb_id:
@@ -1024,9 +1107,10 @@ async def _auto_answer_callbacks(items: List[Dict[str, Any]]) -> None:
         try:
             result = await _post_answer_callback(str(cb_id), AUTO_ANSWER_TEXT)
         except Exception as exc:  # 防禦性：應答失敗不得影響 updates 回傳
-            item["payload"]["auto_answer_error"] = str(exc)[:200]
+            item["payload"]["auto_answer_error"] = type(exc).__name__
             continue
         if result.startswith("Success"):
+            item['payload'].pop('auto_answer_error', None)
             item["payload"]["auto_answered"] = True
         else:
             item["payload"]["auto_answer_error"] = result[:200]
@@ -1105,10 +1189,11 @@ async def answer_callback_query(
 
 
 @mcp.tool()
+@_validate_keyboard
 async def send_text_message(
     text: str,
     chat_id: Optional[str] = None,
-    parse_mode: Literal["Markdown", "HTML"] = "Markdown",
+    parse_mode: Literal["Markdown", "HTML", "Plain"] = "Markdown",
     disable_notification: bool = False,
     protect_content: bool = False,
     inline_buttons: Optional[List[List[Union[str, InlineButton]]]] = None,
@@ -1116,7 +1201,7 @@ async def send_text_message(
     auto_split: bool = True,
     show_part_numbers: bool = False,
 ) -> str:
-    """Send text messages with Markdown/HTML formatting, silent mode, protection, or inline buttons.
+    """Send Markdown (default), HTML or Plain text with optional silent mode, protection or buttons.
 
     Long text splits by default. Optional part numbers; buttons on the final part only.
     Multiple parts return JSON with message_ids, last_message_id and first failed part if any.
@@ -1140,12 +1225,19 @@ async def send_text_message(
         "protect_content": protect_content,
     }
 
+    if parse_mode == 'Plain':
+        del payload['parse_mode']
     markup = _build_reply_markup(inline_buttons, remove_keyboard)
     if auto_split and len(text) > 4096:
         try:
             parts = split_text(text, parse_mode, show_part_numbers)
         except ValueError as exc:
             return f'Error: {exc}'
+        if len(parts) == 1:
+            payload['text'] = parts[0]
+            if markup:
+                payload['reply_markup'] = markup
+            return await _execute_post('sendMessage', payload)
         ids: List[int] = []
         report = {'total_parts': len(parts), 'message_ids': ids, 'ok': True}
         for index, part in enumerate(parts, 1):
@@ -1198,6 +1290,7 @@ async def send_chat_action(
 
 
 @mcp.tool()
+@_validate_keyboard
 async def send_local_document(
     file_path: str,
     caption: str = "",
@@ -1237,6 +1330,7 @@ async def send_local_document(
 
 
 @mcp.tool()
+@_validate_keyboard
 async def send_local_photo(
     photo_path: str,
     caption: str = "",
@@ -1274,6 +1368,7 @@ async def send_local_photo(
 
 
 @mcp.tool()
+@_validate_keyboard
 async def send_local_video(
     video_path: str,
     caption: str = "",
@@ -1321,6 +1416,7 @@ async def send_local_video(
 
 
 @mcp.tool()
+@_validate_keyboard
 async def send_local_audio_or_voice(
     file_path: str,
     mode: Literal["audio", "voice"] = "audio",
@@ -1561,6 +1657,7 @@ async def send_dice(
 
 
 @mcp.tool()
+@_validate_keyboard
 async def edit_message_text(
     message_id: int,
     text: str,

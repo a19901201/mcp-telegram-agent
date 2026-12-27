@@ -119,18 +119,27 @@ jobs:
             echo '::warning::KILO_MARKETPLACE_TOKEN missing; skipping push.'
             exit 0
           fi
-          branch="update-mcp-telegram-agent-v$VERSION"
+          branch=update-mcp-telegram-agent
           head="a19901201:$branch"
-          pr=$(gh api -X GET "repos/$UPSTREAM/pulls" -f state=open -f head="$head" --jq '.[0].number // empty')
-          if [[ -n "$pr" ]]; then echo "PR #$pr already open"; exit 0; fi
+          pr=$(gh api -X GET "repos/$UPSTREAM/pulls" -f state=open -f base=main -f head="$head" --jq '.[0].number // empty')
           gh auth setup-git --hostname github.com
           remote="https://github.com/$FORK.git"
-          if [[ -n $(git ls-remote "$remote" "refs/heads/$branch") ]]; then
-            git fetch "$remote" "refs/heads/$branch"
-            git diff --exit-code HEAD FETCH_HEAD --quiet
-          else
-            git push "$remote" "HEAD:refs/heads/$branch"
+          ref="refs/heads/$branch"
+          old=$(git ls-remote "$remote" "$ref" | cut -f1)
+          if [[ -n "$old" ]]; then
+            git fetch --depth=2 "$remote" "$ref"
+            test "$(git rev-parse FETCH_HEAD)" = "$old"
+            python3 ../.github/kilo.py verify-branch "$VERSION"
+          elif [[ -n "$pr" ]]; then
+            exit 1
           fi
-          gh pr create --repo "$UPSTREAM" --base main --head "$head" \
-            --title "Update mcp-telegram-agent to $VERSION" \
-            --body "Pin mcp-telegram-agent==$VERSION and regenerate mcps/marketplace.yaml. https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          if [[ -z "$old" ]] || ! git diff --quiet HEAD "$old"; then
+            git push --force-with-lease="$ref:$old" "$remote" "HEAD:$ref"
+          fi
+          title="Update mcp-telegram-agent to $VERSION"
+          body="Pin mcp-telegram-agent==$VERSION and regenerate mcps/marketplace.yaml. https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION"
+          if [[ -n "$pr" ]]; then
+            gh api -X PATCH "repos/$UPSTREAM/pulls/$pr" -f title="$title" -f body="$body" --silent
+          else
+            gh pr create --repo "$UPSTREAM" --base main --head "$head" --title "$title" --body "$body"
+          fi
