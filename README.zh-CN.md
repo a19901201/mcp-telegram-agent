@@ -211,6 +211,7 @@ OpenCode V2 的 `{env:变量名称}` 会由 OpenCode 宿主端展开后再传入
 
 推荐配置已同时填入两份白名单，`get_updates` / `wait_for_reply` 因此可拉取或长轮询你的回复。行为细节：
 
+* 自 0.3.4 起各 Bot 分开记录 offset，不再读取旧共享文件。升级后可用 `mark_read: false` 预览。事件完全没有可比对的 ID 时会放行，例如仅设聊天室名单时的投票回答；请设置用户名单以限制回答者。
 * `TELEGRAM_ALLOWED_CHAT_IDS` — Chat ID 白名单（逗号分隔）；已设置时，来自其他聊天室的更新一律过滤（群组 ID 为负数）。`poll_answer` 事件没有 `chat_id`，无法与此名单比对。
 * `TELEGRAM_ALLOWED_USER_IDS` — User ID 白名单（逗号分隔）；已设置时，更新也会以 User ID 过滤。更新只要命中**任一**已设置的名单即放行（未设置的名单不参与判定）。
 * 首次调用注意：第一次调用 `get_updates`（尚无状态文件）时，Telegram 会返回全部未确认的 pending updates，且 `mark_read` 默认 true 会将其读取推进；若不想消耗历史积压，第一次调用请先用 `mark_read: false` 预览。

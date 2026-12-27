@@ -214,6 +214,7 @@ OpenCode V2 expands `{env:VARIABLE_NAME}` on the host side before passing the va
 
 The recommended configuration already fills in both allowlists, so `get_updates` / `wait_for_reply` can fetch or long-poll your replies. Behavior details:
 
+* Since 0.3.4 each bot tracks its own offset. The old shared file is ignored; preview pending updates with `mark_read: false` after upgrading. If no configured list can be evaluated (e.g. a poll answer with only a chat list), the event passes. Configure a user list for poll answers.
 * `TELEGRAM_ALLOWED_CHAT_IDS` — comma-separated chat allowlist; when set, updates from other chats are filtered out (group IDs are negative). `poll_answer` events carry no `chat_id`, so they cannot be matched against this list.
 * `TELEGRAM_ALLOWED_USER_IDS` — comma-separated user allowlist; when set, updates are also filtered by user ID. An update passes if it hits **any** configured list (each unset list is simply ignored).
 * First-call note: the very first `get_updates` (no state file yet) fetches **all** pending updates from Telegram, and they are consumed when `mark_read` is `true` (the default). Use `mark_read: false` to preview without consuming them.
