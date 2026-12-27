@@ -1,0 +1,15 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "mcp-telegram-agent",
+  "description": "Python MCP server for Telegram bots using the Telegram Bot API. It supports notifications, local file uploads, media albums, polls, inline buttons, allowlisted replies, targeted waits and connection diagnostics.",
+  "excludeFolders": [".github", "docs/zh-TW", "docs/zh-CN", "tests", "mcp_telegram_agent"],
+  "excludeFiles": ["README.zh-TW.md", "README.zh-CN.md", "development.md", "LICENSE"],
+  "rules": [
+    "Use the Telegram Bot API with a BotFather token. No personal Telegram session is required.",
+    "Keep bot tokens in environment variables and out of chat, tool arguments and logs.",
+    "Use check_connection for diagnostics. Successful chat lookup does not verify delivery.",
+    "Configure a chat or user allowlist before receiving updates. A match in either list is sufficient.",
+    "Use send_text_message for short and long text. Long messages split automatically by default.",
+    "For confirmations, scope wait_for_reply to the chat, target_message_id and intended user_id. Check the returned action before proceeding."
+  ]
+}

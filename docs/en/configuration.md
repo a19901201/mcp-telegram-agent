@@ -159,3 +159,24 @@ OpenCode V2 expands `{env:VARIABLE_NAME}` on the host side before passing the va
 * **Local execution, no relay.** `uvx` runs the server on your own machine; files are uploaded straight from your disk to Telegram and never pass through a third-party server.
 * **Least exposure.** A bot can only post to chats it has joined (or to users who pressed Start), so keep its group/channel membership minimal.
 * **Review before sending.** Anything sent through the agent leaves your machine — have the AI confirm file paths and contents before sending sensitive documents.
+
+### Two bots on one machine
+
+Start two MCP servers with distinct bot tokens inherited from the host. Each bot keeps its own offset. Run one poller per bot. With `TELEGRAM_RECEIVE_SCOPE=allowlist`, chat `100` or user `888` matches for Bot A, even if the other ID differs. For approvals, narrow the wait to a specific user, chat and message.
+
+```json
+{
+  "mcpServers": {
+    "BotA": {
+      "command": "uvx",
+      "args": ["mcp-telegram-agent@latest", "--token", "WSV_BOT_A_TOKEN"],
+      "env": {"TELEGRAM_RECEIVE_SCOPE":"allowlist", "TELEGRAM_ALLOWED_CHAT_IDS":"100", "TELEGRAM_ALLOWED_USER_IDS":"888"}
+    },
+    "BotB": {
+      "command": "uvx",
+      "args": ["mcp-telegram-agent@latest", "--token", "WSV_BOT_B_TOKEN"],
+      "env": {"TELEGRAM_ALLOWED_USER_IDS":"999"}
+    }
+  }
+}
+```

@@ -39,7 +39,7 @@ For a private chat, ask @userinfobot for your numeric user ID. Store the BotFath
         "mcp-telegram-agent@latest"
       ],
       "env": {
-        "TELEGRAM_BOT_TOKEN": "WSV_TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_BOT_TOKEN": "${env:WSV_TELEGRAM_BOT_TOKEN}",
         "TELEGRAM_DEFAULT_CHAT_ID": "123456789",
         "TELEGRAM_ALLOWED_USER_IDS": "123456789"
       }

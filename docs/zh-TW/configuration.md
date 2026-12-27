@@ -159,3 +159,24 @@ OpenCode V2 的 `{env:變數名稱}` 會由 OpenCode 宿主端展開後再傳入
 * **本機執行、不經第三方中繼。** `uvx` 在你自己的機器上啟動伺服器，檔案由本機直接上傳至 Telegram，不經過第三方伺服器。
 * **最小權限暴露。** 機器人只能對已加入的群組／頻道（或按過 Start 的使用者）發送訊息，請只加入必要的聊天室。
 * **傳送前先確認。** 透過代理送出的內容都會離開本機，敏感文件請讓 AI 先確認檔案路徑與內容。
+
+### 同一台電腦使用兩個 Bot
+
+兩個 MCP 伺服器分別從宿主環境取得不同權杖，各自記錄接收進度。每個 Bot 只啟動一個輪詢程序。設定 `TELEGRAM_RECEIVE_SCOPE=allowlist` 時，Bot A 的聊天室 `100` 或使用者 `888` 任一命中即可接收。確認操作時請再指定使用者、聊天室及訊息。
+
+```json
+{
+  "mcpServers": {
+    "BotA": {
+      "command": "uvx",
+      "args": ["mcp-telegram-agent@latest", "--token", "WSV_BOT_A_TOKEN"],
+      "env": {"TELEGRAM_RECEIVE_SCOPE":"allowlist", "TELEGRAM_ALLOWED_CHAT_IDS":"100", "TELEGRAM_ALLOWED_USER_IDS":"888"}
+    },
+    "BotB": {
+      "command": "uvx",
+      "args": ["mcp-telegram-agent@latest", "--token", "WSV_BOT_B_TOKEN"],
+      "env": {"TELEGRAM_ALLOWED_USER_IDS":"999"}
+    }
+  }
+}
+```

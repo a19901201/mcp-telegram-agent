@@ -2,6 +2,42 @@
 
 Once configured, simply talk to your AI agent in natural language — it picks the right tool automatically. Below are typical requests together with the tool calls the agent makes:
 
+### Diagnose a bot without sending a message
+
+Run these calls separately. A successful lookup does not prove delivery. Selected fields from two possible `check_connection` responses:
+
+```json
+{"tool":"get_bot_info","arguments":{}}
+```
+
+```json
+{"tool":"get_chat_info","arguments":{"chat_id":"123456789"}}
+```
+
+```json
+{"tool":"check_connection","arguments":{"chat_id":"123456789"}}
+```
+
+```json
+{"ok":true,"status":"healthy","token":{"configured":true,"valid":true},"chat":{"configured":true,"accessible":true}}
+```
+
+```json
+{"ok":false,"status":"error","errors":["INVALID_BOT_TOKEN"],"token":{"configured":true,"valid":false}}
+```
+
+### Send a long report as plain text
+
+```json
+{"tool":"send_text_message","arguments":{"text":"build_log: a < b","parse_mode":"Plain","show_part_numbers":true}}
+```
+
+Replace the sample text with the report. For a partial failure, check delivery before retrying. For example, part 1 succeeded and part 2 failed:
+
+```json
+{"ok":false,"total_parts":3,"message_ids":[101],"last_message_id":101,"failed_part":2,"error":"Connection Error (sendMessage): timeout"}
+```
+
 ### 📢 Send a formatted notification
 
 > "Tell me in Telegram that the nightly build succeeded, with a button linking to https://example.com"
@@ -90,22 +126,25 @@ Once configured, simply talk to your AI agent in natural language — it picks t
   "tool": "send_text_message",
   "arguments": {
     "text": "Deploy to production now?",
+    "chat_id": "123456789",
     "inline_buttons": [[{"text": "Yes", "callback_data": "deploy:yes"}, {"text": "No", "callback_data": "deploy:no"}]]
   }
 }
 ```
 
+Replace the sample chat and user IDs and use the message ID returned by the send call (for multiple parts, `last_message_id`). Wait for either choice. Only `updates[0].text` equal to `deploy:yes` confirms the request. A timeout or any other result gives no approval.
+
 ```json
 {
   "tool": "wait_for_reply",
-  "arguments": { "types": ["callback_query"], "timeout": 25, "auto_answer": false }
+  "arguments": { "chat_id": "123456789", "target_message_id": 9527, "user_id": "123456789", "types": ["callback_query"], "timeout": 25, "auto_answer": false }
 }
 ```
 
 ```json
 {
   "tool": "answer_callback_query",
-  "arguments": { "callback_query_id": "<callback_query.id from the click>", "text": "🚀 Deploying…" }
+  "arguments": { "callback_query_id": "<updates[0].payload.callback_query_id>", "text": "Choice received" }
 }
 ```
 
