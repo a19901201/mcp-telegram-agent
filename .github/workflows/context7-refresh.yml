@@ -1,0 +1,76 @@
+name: Refresh Context7 Docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - docs/en/**
+      - context7.json
+  workflow_run:
+    workflows: [Publish to PyPI]
+    branches: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: context7-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: >-
+      github.repository == 'a19901201/mcp-telegram-agent' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the version on the indexed branch
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/pyproject.toml?ref=main" --jq .content | base64 -d | python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["version"])')
+          released=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "v$version" != "$released" ]]; then
+            echo "::notice::Waiting for publication of v$version before indexing main."
+            exit 0
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Request a refresh of the public library
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          WSV_CONTEXT7_API_KEY: ${{ secrets.WSV_CONTEXT7_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          key = os.environ.get('WSV_CONTEXT7_API_KEY', '').strip()
+          if not key:
+              print('::warning::WSV_CONTEXT7_API_KEY is missing; Context7 refresh skipped.')
+              raise SystemExit(0)
+          request = Request(
+              'https://context7.com/api/v1/refresh',
+              data=json.dumps({'libraryName': '/' + os.environ['GITHUB_REPOSITORY']}).encode(),
+              headers={'Content-Type': 'application/json'},
+          )
+          request.add_unredirected_header('Authorization', 'Bearer ' + key)
+          try:
+              with urlopen(request, timeout=20) as response:
+                  if response.status != 200 or not json.load(response).get('message'):
+                      raise SystemExit('::error::Unexpected Context7 response.')
+          except HTTPError as exc:
+              raise SystemExit(f'::error::Context7 refresh rejected (HTTP {exc.code}).') from None
+          except (URLError, TimeoutError, ValueError):
+              raise SystemExit('::error::Context7 connection or response error.') from None
+          print('Context7 accepted the request. Check Library Owners for indexing completion.')
+          PY
