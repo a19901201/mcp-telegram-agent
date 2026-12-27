@@ -25,12 +25,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Allow PR from main
-        if: github.event.pull_request.head.ref == 'main'
+        if: github.event.pull_request.head.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
         run: echo "PR 來源為 main，守門通過"
 
       - name: Reject and close PR not from main
-        if: github.event.pull_request.head.ref != 'main'
-        uses: actions/github-script@v7
+        if: github.event.pull_request.head.ref != 'main' || github.event.pull_request.head.repo.full_name != github.repository
+        uses: actions/github-script@v8
         with:
           script: |
             const head = context.payload.pull_request.head.ref;

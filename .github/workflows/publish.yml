@@ -12,15 +12,20 @@ permissions:
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/release'
+    concurrency: publish-release
     runs-on: ubuntu-latest
     env:
       # MCP Registry publisher CLI 固定版本（勿改用 releases/latest）
       MCP_PUBLISHER_VERSION: v1.8.40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
           enable-cache: false  # 一次性發布 job 不需 cache；守門跳過時 uv cache 目錄不存在會使 post 步驟失敗
@@ -31,7 +36,8 @@ jobs:
         id: guard
         run: |
           VERSION=$(grep -Po '(?<=^version = ")[^"]+' pyproject.toml)
-          HTTP=$(curl -s -o /tmp/pypi.json -w "%{http_code}" https://pypi.org/pypi/mcp-telegram-agent/json)
+          HTTP=$(curl -sS --retry 3 --max-time 30 -o /tmp/pypi.json -w "%{http_code}" "https://pypi.org/pypi/mcp-telegram-agent/$VERSION/json")
+          if [ "$HTTP" != 200 ] && [ "$HTTP" != 404 ]; then exit 1; fi
           if [ "$HTTP" = "200" ]; then
             PYPI_VER=$(python3 -c "import json;print(json.load(open('/tmp/pypi.json'))['info']['version'])")
             if [ "$VERSION" = "$PYPI_VER" ]; then
@@ -87,12 +93,19 @@ jobs:
 
       # 發布成功後自動建立 tag 與 GitHub Release（notes 由 commits 自動生成）
       - name: Create GitHub Release
-        if: steps.guard.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(grep -Po '(?<=^version = ")[^"]+' pyproject.toml)
-          gh release create "v$VERSION" --title "v$VERSION" --generate-notes --target "$GITHUB_SHA"
+          TAG="v$VERSION"
+          if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            git merge-base --is-ancestor "$TAG" "$GITHUB_SHA"
+            git show "$TAG:pyproject.toml" | grep -Fx "version = \"$VERSION\""
+            if gh release view "$TAG" >/dev/null 2>&1; then exit 0; fi
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          else
+            gh release create "$TAG" --title "$TAG" --generate-notes --target "$GITHUB_SHA"
+          fi
 
       # 以下為官方 MCP Registry（registry.modelcontextprotocol.io）發布步驟：
       # 以 GitHub Actions OIDC 驗證命名空間 io.github.a19901201/*，無需任何 Secrets。
