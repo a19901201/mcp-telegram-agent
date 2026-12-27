@@ -7,7 +7,7 @@
 
 Send Telegram notifications, files and buttons from your AI assistant using a bot. No personal account login required.
 
-[![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
+[![PyPI Version](https://badge.fury.io/py/mcp-telegram-agent.svg)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/mcp-telegram-agent?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=BLUE&left_text=downloads)](https://pepy.tech/projects/mcp-telegram-agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/a19901201/mcp-telegram-agent/blob/main/LICENSE)
@@ -87,6 +87,7 @@ The default chat is used for sending and receiving. Without an allowlist, receiv
 - [Tools](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/en/tools.md)
 - [Examples](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/en/examples.md)
 - [Troubleshooting](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/en/troubleshooting.md)
+- [Context7 documentation for AI agents](https://context7.com/a19901201/mcp-telegram-agent)
 - [Development](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/development.md)
 
 ## 📄 License

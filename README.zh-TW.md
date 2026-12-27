@@ -4,7 +4,7 @@
 
 讓 AI 助手透過 Bot 傳送 Telegram 通知、檔案和按鈕，無須登入個人帳號。
 
-[![PyPI Version](https://img.shields.io/pypi/v/mcp-telegram-agent?color=blue&logo=pypi)](https://pypi.org/project/mcp-telegram-agent/)
+[![PyPI Version](https://badge.fury.io/py/mcp-telegram-agent.svg)](https://pypi.org/project/mcp-telegram-agent/)
 [![Python Versions](https://img.shields.io/pypi/pyversions/mcp-telegram-agent?logo=python)](https://pypi.org/project/mcp-telegram-agent/)
 [![PyPI Downloads](https://static.pepy.tech/personalized-badge/mcp-telegram-agent?period=total&units=INTERNATIONAL_SYSTEM&left_color=GREY&right_color=BLUE&left_text=downloads)](https://pepy.tech/projects/mcp-telegram-agent)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/a19901201/mcp-telegram-agent/blob/main/LICENSE)
@@ -84,6 +84,7 @@
 - [工具參數](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/zh-TW/tools.md)
 - [範例](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/zh-TW/examples.md)
 - [故障排除](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/zh-TW/troubleshooting.md)
+- [Context7 AI 助理文件](https://context7.com/a19901201/mcp-telegram-agent)
 - [開發流程](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/development.md)
 
 ## 📄 授權條款
