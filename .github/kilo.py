@@ -44,5 +44,31 @@ def sync(root, mode, version):
     return 'verified'
 
 
+def verify_branch(version):
+    def git(*args):
+        return subprocess.check_output(['git', '--no-pager', *args], timeout=30)
+
+    email = git('show', '-s', '--format=%ae', 'FETCH_HEAD').strip()
+    if email != b'41898282+github-actions[bot]@users.noreply.github.com':
+        raise ValueError('Unrecognized branch author')
+    paths = ['mcps/mcp-telegram-agent/MCP.yaml', 'mcps/marketplace.yaml']
+    changed = git('diff', '--name-only', 'FETCH_HEAD^', 'FETCH_HEAD').decode().splitlines()
+    if set(changed) != set(paths):
+        raise ValueError('Unexpected edits on update branch')
+    pin = rb'"mcp-telegram-agent==([0-9]+\.[0-9]+\.[0-9]+)"'
+    old, = re.findall(pin, git('show', 'FETCH_HEAD^:' + paths[0]))
+    new, = re.findall(pin, git('show', 'FETCH_HEAD:' + paths[0]))
+    if tuple(map(int, new.split(b'.'))) > tuple(map(int, version.split('.'))):
+        raise ValueError('Newer pin already pending')
+    for path in paths:
+        before = git('show', 'FETCH_HEAD^:' + path)
+        expected = before.replace(b'mcp-telegram-agent==' + old + b'"', b'mcp-telegram-agent==' + new + b'"')
+        if expected == before or expected != git('show', 'FETCH_HEAD:' + path):
+            raise ValueError('Unexpected changes on update branch')
+
+
 if __name__ == '__main__':
-    print(sync(Path('kilo'), *sys.argv[1:]))
+    if sys.argv[1] == 'verify-branch':
+        verify_branch(sys.argv[2])
+    else:
+        print(sync(Path('kilo'), *sys.argv[1:]))

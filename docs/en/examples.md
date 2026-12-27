@@ -98,7 +98,7 @@ Once configured, simply talk to your AI agent in natural language — it picks t
 ```json
 {
   "tool": "wait_for_reply",
-  "arguments": { "types": ["callback_query"], "timeout": 25 }
+  "arguments": { "types": ["callback_query"], "timeout": 25, "auto_answer": false }
 }
 ```
 
