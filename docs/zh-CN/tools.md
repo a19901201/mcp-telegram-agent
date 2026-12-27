@@ -1,5 +1,7 @@
 ## 🧰 工具列表
 
+`send_text_message` 默认自动分段，可用 `auto_split: false` 关闭，或用 `show_part_numbers: true` 显示编号。按钮只附在末段。多段返回 JSON，含 `message_ids`、`last_message_id`，失败时附 `failed_part`；重发前先确认送达情况。请保持格式成对，避免超长链接。
+
 - `send_text_message` — 发送 Markdown 与 HTML 格式化文字，支持内联按钮；亦可清除残留的底部键盘。
 - `send_local_document` — 传送各类本机报告、CSV、ZIP 或源代码文件，单档上限 50 MB。
 - `send_local_photo` — 发送图片文件并支持即时全屏预览，单档上限 10 MB。

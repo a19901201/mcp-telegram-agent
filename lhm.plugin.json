@@ -1,7 +1,7 @@
 {
   "identifier": "a19901201-mcp-telegram-agent",
   "name": "MCP Telegram Agent",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Full Telegram Bot control for AI agents via pure Bot API: zero login risk, one Bot Token.",
   "author": "a19901201",
   "authorUrl": "https://github.com/a19901201",
@@ -17,7 +17,7 @@
   "tools": [
     {
       "name": "send_text_message",
-      "description": "Send text messages with Markdown/HTML formatting, silent mode, protection, or inline buttons.\n\n    發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護與行內按鈕。\n    inline_buttons 為二維陣列（每列一列按鈕）；按鈕可傳 InlineButton 物件，\n    或直接傳字串簡寫（文字與 callback_data 同值）。callback_data 未提供時\n    同 text，超過 64 位元組會自動安全截斷。\n    remove_keyboard=True 會移除使用者端殘留的底部鍵盤；因 Telegram 一則訊息\n    僅能帶一種 reply_markup，同時提供 inline_buttons 時以 inline_buttons 為優先。\n    ",
+      "description": "Send text messages with Markdown/HTML formatting, silent mode, protection, or inline buttons.\n\n    Long text splits by default. Optional part numbers; buttons on the final part only.\n    Multiple parts return JSON with message_ids, last_message_id and first failed part if any.\n\n    發送文字訊息。支援 Markdown 與 HTML 格式解析、靜音推播、內容保護與行內按鈕。\n    inline_buttons 為二維陣列（每列一列按鈕）；按鈕可傳 InlineButton 物件，\n    或直接傳字串簡寫（文字與 callback_data 同值）。callback_data 未提供時\n    同 text，超過 64 位元組會自動安全截斷。\n    remove_keyboard=True 會移除使用者端殘留的底部鍵盤；因 Telegram 一則訊息\n    僅能帶一種 reply_markup，同時提供 inline_buttons 時以 inline_buttons 為優先。\n    ",
       "inputSchema": {
         "$defs": {
           "InlineButton": {
@@ -125,6 +125,16 @@
           "remove_keyboard": {
             "default": false,
             "title": "Remove Keyboard",
+            "type": "boolean"
+          },
+          "auto_split": {
+            "default": true,
+            "title": "Auto Split",
+            "type": "boolean"
+          },
+          "show_part_numbers": {
+            "default": false,
+            "title": "Show Part Numbers",
             "type": "boolean"
           }
         },
@@ -1097,7 +1107,7 @@
     },
     {
       "name": "wait_for_reply",
-      "description": "Wait for the next user reply (message, button click, or poll answer) via long polling.\n\n    長輪詢等待使用者下一則回覆（訊息／按鈕點擊／投票作答）。\n    連續長輪詢（每段最長 10 秒）直到 timeout 秒內出現符合項目或逾時；\n    poll_interval 僅用於網路錯誤後的退避等待（至少 1 秒），正常情況下不會隔段輪詢。\n    auto_answer=True（預設）時，回傳的 callback_query 會當下立即以通用提示\n    應答，payload 標記 auto_answered=True，不需也切勿再用 answer_callback_query\n    重複應答（將收到 query is too old）；應答失敗時改標記 auto_answer_error。\n    需要自訂提示文字、show_alert 或 url 時設 auto_answer=False。\n    未設定白名單時回傳設定提示，請 AI 提醒使用者補上 TELEGRAM_ALLOWED_CHAT_IDS 後重啟。\n    注意：\n    - 首次呼叫（尚無狀態檔）時會先撈回全部 pending updates，最舊的先被\n      比對回傳；建議先以 get_updates(mark_read=False) 預覽確認沒有積壓。\n    - types 以外的更新仍會被讀取推進（offset 單一串流，無法單獨保留）；\n      若等待訊息期間按鈕被點擊，該 callback_query 會被消耗而不回傳，\n      需要接收點擊事件時請讓 types 涵蓋 callback_query。\n    ",
+      "description": "Wait for the next user reply (message, button click, or poll answer) via long polling.\n\n    target_message_id matches a direct reply or a button on that message in a numeric chat.\n    user_id and callback_data are exact additional filters. Targeted waits defer up to\n    100 other allowed events per bot in this process for get_updates or another wait.\n\n    長輪詢等待使用者下一則回覆（訊息／按鈕點擊／投票作答）。\n    連續長輪詢（每段最長 10 秒）直到 timeout 秒內出現符合項目或逾時；\n    poll_interval 僅用於網路錯誤後的退避等待（至少 1 秒），正常情況下不會隔段輪詢。\n    auto_answer=True（預設）時，回傳的 callback_query 會當下立即以通用提示\n    應答，payload 標記 auto_answered=True，不需也切勿再用 answer_callback_query\n    重複應答（將收到 query is too old）；應答失敗時改標記 auto_answer_error。\n    需要自訂提示文字、show_alert 或 url 時設 auto_answer=False。\n    未設定白名單時回傳設定提示，請 AI 提醒使用者補上 TELEGRAM_ALLOWED_CHAT_IDS 後重啟。\n    注意：\n    - 首次呼叫（尚無狀態檔）時會先撈回全部 pending updates，最舊的先被\n      比對回傳；建議先以 get_updates(mark_read=False) 預覽確認沒有積壓。\n    - 未指定精準條件時，types 以外的更新仍會被讀取推進；\n      若等待訊息期間按鈕被點擊，該 callback_query 會被消耗而不回傳，\n      需要接收點擊事件時請讓 types 涵蓋 callback_query。\n    ",
       "inputSchema": {
         "properties": {
           "chat_id": {
@@ -1146,6 +1156,42 @@
             "default": true,
             "title": "Auto Answer",
             "type": "boolean"
+          },
+          "target_message_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Target Message Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "User Id"
+          },
+          "callback_data": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Callback Data"
           }
         },
         "title": "wait_for_replyArguments",

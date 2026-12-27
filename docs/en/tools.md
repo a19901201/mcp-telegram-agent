@@ -1,5 +1,7 @@
 ## 🧰 Available Tools
 
+`send_text_message` splits long text by default (`auto_split: false` disables it). Set `show_part_numbers: true` for numbering. Buttons appear on the final part only. Multiple parts return JSON with `message_ids`, `last_message_id` and, on failure, `failed_part`. Check delivery before resending. Keep markup balanced and avoid oversized links.
+
 - `send_text_message` — Send Markdown/HTML text with inline buttons; can also clear a stale reply keyboard.
 - `send_local_document` — Send any local file (PDF, CSV, code, logs, archives); 50 MB per file.
 - `send_local_photo` — Send image files with captions and inline buttons; 10 MB per file.
