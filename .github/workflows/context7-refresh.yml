@@ -46,7 +46,7 @@ jobs:
       - name: Request a refresh of the public library
         if: steps.guard.outputs.ready == 'true'
         env:
-          WSV_CONTEXT7_API_KEY: ${{ secrets.WSV_CONTEXT7_API_KEY }}
+          WSV_CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_TOKEN }}
         run: |
           python3 - <<'PY'
           import json
@@ -56,7 +56,7 @@ jobs:
 
           key = os.environ.get('WSV_CONTEXT7_API_KEY', '').strip()
           if not key:
-              print('::warning::WSV_CONTEXT7_API_KEY is missing; Context7 refresh skipped.')
+              print('::warning::CONTEXT7_API_TOKEN is missing; Context7 refresh skipped.')
               raise SystemExit(0)
           request = Request(
               'https://context7.com/api/v1/refresh',
