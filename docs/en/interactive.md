@@ -1,5 +1,9 @@
 # Interactive Receive (Allowlist) Behavior
 
+`wait_for_reply(chat_id="100", target_message_id=9527, user_id="888", callback_data="go")` waits for that user's button on that message. Omit `callback_data` to also accept direct replies. These filters combine with the allowlist. A message target requires a numeric chat ID (explicit or resolved from the default).
+
+During targeted waits, other allowed events are buffered in memory per bot (100 maximum). A full buffer stops the wait. Drain with `get_updates` for the relevant chats and types before restarting; restarting drops buffered events and delayed buttons may expire. The normal consumption rules below apply to untargeted reads.
+
 `TELEGRAM_RECEIVE_SCOPE=default` uses the default chat when `chat_id` is omitted. `allowlist` removes this extra filter. Explicit chat IDs narrow the result. Sending is unchanged.
 
 Example: default chat `100`, allowed chats `100,200`. With no explicit `chat_id`, `default` selects 100; `allowlist` accepts both. Filtering may consume skipped events.

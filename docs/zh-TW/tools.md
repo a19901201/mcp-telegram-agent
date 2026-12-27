@@ -1,5 +1,7 @@
 ## 🧰 提供之工具列表
 
+`send_text_message` 預設自動分段，可用 `auto_split: false` 關閉，或用 `show_part_numbers: true` 顯示編號。按鈕只附在末段。多段回傳 JSON，含 `message_ids`、`last_message_id`，失敗時附 `failed_part`；重送前先確認送達狀況。請保持格式成對，避免超長連結。
+
 - `send_text_message` — 發送 Markdown 與 HTML 格式化文字，支援行內按鈕；亦可清除殘留的底部鍵盤。
 - `send_local_document` — 傳送各類本機報告、CSV、ZIP 或原始碼檔案，單檔上限 50 MB。
 - `send_local_photo` — 發送圖片檔案並支援即時全螢幕預覽，單檔上限 10 MB。

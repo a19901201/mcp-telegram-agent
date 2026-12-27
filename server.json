@@ -7,12 +7,12 @@
     "url": "https://github.com/a19901201/mcp-telegram-agent",
     "source": "github"
   },
-  "version": "0.4.0",
+  "version": "0.5.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "mcp-telegram-agent",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "environmentVariables": [
         {"name": "TELEGRAM_BOT_TOKEN", "description": "BotFather token for Telegram API calls", "isSecret": true, "isRequired": true},
         {"name": "TELEGRAM_DEFAULT_CHAT_ID", "description": "Default destination and default receive chat"},
