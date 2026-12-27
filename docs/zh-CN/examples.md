@@ -2,6 +2,42 @@
 
 完成配置后，直接用自然语言对 AI 代理下指令，代理会自动挑选合适的工具。以下列出常见指令与代理实际调用的工具参数：
 
+### 不发消息也能诊断 Bot
+
+请分别调用以下工具。查询成功无法保证送达。以下节选两种 `check_connection` 响应：
+
+```json
+{"tool":"get_bot_info","arguments":{}}
+```
+
+```json
+{"tool":"get_chat_info","arguments":{"chat_id":"123456789"}}
+```
+
+```json
+{"tool":"check_connection","arguments":{"chat_id":"123456789"}}
+```
+
+```json
+{"ok":true,"status":"healthy","token":{"configured":true,"valid":true},"chat":{"configured":true,"accessible":true}}
+```
+
+```json
+{"ok":false,"status":"error","errors":["INVALID_BOT_TOKEN"],"token":{"configured":true,"valid":false}}
+```
+
+### 发送纯文本长报告
+
+```json
+{"tool":"send_text_message","arguments":{"text":"build_log: a < b","parse_mode":"Plain","show_part_numbers":true}}
+```
+
+以完整报告替换示例文字。部分失败时，重发前先确认送达情况。例如第一段成功、第二段失败：
+
+```json
+{"ok":false,"total_parts":3,"message_ids":[101],"last_message_id":101,"failed_part":2,"error":"Connection Error (sendMessage): timeout"}
+```
+
 ### 📢 发送格式化通知
 
 > 「在 Telegram 通知我今晚的构建成功了，并附上一个连到 https://example.com 的按钮」
@@ -90,22 +126,25 @@
   "tool": "send_text_message",
   "arguments": {
     "text": "现在部署到正式环境？",
+    "chat_id": "123456789",
     "inline_buttons": [[{"text": "好", "callback_data": "deploy:yes"}, {"text": "不要", "callback_data": "deploy:no"}]]
   }
 }
 ```
 
+请替换聊天室及用户 ID，并使用发送结果的消息 ID，多段时使用 `last_message_id`。等待两种选项，仅 `updates[0].text` 等于 `deploy:yes` 才代表确认。超时或其他结果均未获授权。
+
 ```json
 {
   "tool": "wait_for_reply",
-  "arguments": { "types": ["callback_query"], "timeout": 25, "auto_answer": false }
+  "arguments": { "chat_id": "123456789", "target_message_id": 9527, "user_id": "123456789", "types": ["callback_query"], "timeout": 25, "auto_answer": false }
 }
 ```
 
 ```json
 {
   "tool": "answer_callback_query",
-  "arguments": { "callback_query_id": "<点击事件中的 callback_query.id>", "text": "🚀 部署中…" }
+  "arguments": { "callback_query_id": "<updates[0].payload.callback_query_id>", "text": "已收到选择" }
 }
 ```
 
