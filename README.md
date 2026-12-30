@@ -88,6 +88,7 @@ The default chat is used for sending and receiving. Without an allowlist, receiv
 - [Examples](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/en/examples.md)
 - [Troubleshooting](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/en/troubleshooting.md)
 - [Context7 documentation for AI agents](https://context7.com/a19901201/mcp-telegram-agent)
+- [Security policy](https://github.com/a19901201/mcp-telegram-agent/blob/main/SECURITY.md)
 - [Development](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/development.md)
 
 ## 📄 License
