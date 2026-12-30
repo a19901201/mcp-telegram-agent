@@ -85,6 +85,7 @@
 - [範例](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/zh-TW/examples.md)
 - [故障排除](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/zh-TW/troubleshooting.md)
 - [Context7 AI 助理文件](https://context7.com/a19901201/mcp-telegram-agent)
+- [安全政策與威脅模型](https://github.com/a19901201/mcp-telegram-agent/blob/main/SECURITY.md)
 - [開發流程](https://github.com/a19901201/mcp-telegram-agent/blob/main/docs/development.md)
 
 ## 📄 授權條款
