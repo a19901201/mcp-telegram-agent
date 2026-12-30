@@ -42,4 +42,4 @@ Recommended precautions:
 If you discover a security issue that violates the trust boundary above (for example, token leakage in logs/errors, receive-allowlist bypass, or unintended code execution):
 
 - **Do not** post bot tokens, private keys, personal chat IDs, or sensitive file contents in public issues.
-- Open an issue describing the affected version, component, and reproduction steps without secrets (or contact the maintainer privately when GitHub Private Vulnerability Reporting is enabled on this repository).
+- Submit a private report via [GitHub Private Vulnerability Reporting](https://github.com/a19901201/mcp-telegram-agent/security/advisories/new) (**Security → Advisories → Report a vulnerability**), describing the affected version, component, and reproduction steps.
